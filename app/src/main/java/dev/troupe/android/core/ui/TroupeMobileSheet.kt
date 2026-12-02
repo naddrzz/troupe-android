@@ -45,7 +45,11 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -67,6 +71,7 @@ import androidx.compose.ui.unit.dp
 import dev.troupe.android.core.theme.LocalTroupePalette
 import dev.troupe.android.core.theme.glass
 import dev.troupe.android.R
+import kotlinx.coroutines.launch
 
 /** Navigation stack inside a [TroupeMobileSheet], keeping root sheet height stable across pushes. */
 @Stable
@@ -113,6 +118,9 @@ fun TroupeMobileSheet(
 ) {
     val palette = LocalTroupePalette.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = skipPartiallyExpanded)
+    val scope = rememberCoroutineScope()
+    val dismiss by rememberUpdatedState(onDismiss)
+    var closing by remember { mutableStateOf(false) }
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
@@ -175,7 +183,25 @@ fun TroupeMobileSheet(
                     }
                 }
                 val pop = onPop.takeIf { canPop }
-                TroupeIconButton(onClick = pop ?: onDismiss, shape = RoundedCornerShape(10.dp)) {
+                TroupeIconButton(
+                    onClick = {
+                        if (pop != null) {
+                            pop()
+                        } else if (!closing) {
+                            closing = true
+                            scope.launch {
+                                try {
+                                    sheetState.hide()
+                                    if (!sheetState.isVisible) dismiss()
+                                } finally {
+                                    closing = false
+                                }
+                            }
+                        }
+                    },
+                    enabled = !closing,
+                    shape = RoundedCornerShape(10.dp),
+                ) {
                     Icon(
                         if (pop != null) TroupeIcons.ChevronLeft else TroupeIcons.Close,
                         contentDescription = stringResource(if (pop != null) R.string.wonder_back else R.string.wonder_close),

@@ -58,13 +58,14 @@ fun MobileShellHeader(
         Row(
             modifier = Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(horizontal = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             TroupeIconButton(
                 icon = TroupeIcons.Menu,
                 contentDescription = stringResource(R.string.shell_open_menu),
                 onClick = onOpenDrawer,
-                contentColor = palette.muted,
+                shape = RoundedCornerShape(12.dp),
+                contentColor = palette.foreground,
             )
             Column(
                 modifier = Modifier

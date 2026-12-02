@@ -46,10 +46,10 @@
     <string name="session_settings_view_only">This Paired Server is View-only.</string>
     <string name="chat_agent_waiting">Waiting</string>
     <string name="chat_launcher_heading">Start a chat</string>
-    <string name="chat_launcher_description">Choose an agent, then send your first message.</string>
-    <string name="chat_launcher_worktree_description">Choose an agent and worktree, then send your first message.</string>
+    <string name="chat_launcher_quick_chat">Quick Chat</string>
+    <string name="chat_launcher_quick_hint">Talk to an agent without a Project.</string>
+    <string name="chat_launcher_project_hint">Your agent runs in this Project.</string>
+    <string name="chat_launcher_agent_required">Agent needed</string>
+    <string name="chat_launcher_context">Chat context</string>
     <string name="chat_launcher_worktree">Worktree</string>
-    <string name="chat_launcher_current_worktree">Current worktree</string>
-    <string name="chat_launcher_selected">Selected</string>
-    <string name="chat_launcher_change_agent">Change</string>
 </resources>

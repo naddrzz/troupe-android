@@ -1,12 +1,13 @@
 package dev.troupe.android.shell
 
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -15,10 +16,13 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.HorizontalDivider
@@ -32,7 +36,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
@@ -46,15 +49,16 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import dev.troupe.android.R
 import dev.troupe.android.attention.chatName
 import dev.troupe.android.chat.protocol.SessionSummary
+import dev.troupe.android.core.theme.TroupeColors
 import dev.troupe.android.core.theme.TroupeTheme
 import dev.troupe.android.core.ui.FadeEndText
 import dev.troupe.android.core.ui.SheetSearchField
 import dev.troupe.android.core.ui.TroupeButton
-import dev.troupe.android.core.ui.TroupeEaseOut
 import dev.troupe.android.core.ui.TroupeIconButton
 import dev.troupe.android.core.ui.TroupeIcons
 import dev.troupe.android.core.ui.TroupeMobileSheet
@@ -63,6 +67,7 @@ import dev.troupe.android.workspace.SessionLiveState
 import dev.troupe.android.workspace.WorkspaceShellState
 import dev.troupe.android.workspace.WorkspaceTab
 import kotlinx.coroutines.delay
+import kotlin.math.roundToInt
 
 private val DrawerRowShape = RoundedCornerShape(10.dp)
 private val DrawerListPadding = PaddingValues(top = 9.dp, bottom = 8.dp)
@@ -102,6 +107,7 @@ fun MobileShellDrawer(
     }
 
     val activeProject = state.activeProject
+    val projectAccent = activeProject?.color?.let(TroupeColors::project) ?: palette.brand
     val activeTab = state.workspace.activeTab
     val activeSessionId = (activeTab as? WorkspaceTab.AgentChat)?.sessionId
     TroupeMobileSheet(
@@ -114,22 +120,22 @@ fun MobileShellDrawer(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(min = 60.dp)
-                        .clip(RoundedCornerShape(12.dp))
+                        .heightIn(min = 64.dp)
+                        .clip(RoundedCornerShape(16.dp))
                         .background(palette.elevated)
-                        .border(1.dp, palette.hairline, RoundedCornerShape(12.dp))
+                        .border(1.dp, palette.hairline, RoundedCornerShape(16.dp))
                         .clickable(role = Role.Button) {
                             onDismiss()
                             onOpenProjects()
                         }
-                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     Box(
                         modifier = Modifier
                             .size(36.dp)
-                            .background(palette.brand.copy(alpha = 0.16f), RoundedCornerShape(9.dp)),
+                            .background(projectAccent.copy(alpha = 0.20f), RoundedCornerShape(10.dp)),
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(TroupeIcons.Folder, contentDescription = null, tint = palette.brandText, modifier = Modifier.size(18.dp))
@@ -165,37 +171,51 @@ fun MobileShellDrawer(
                     )
                 }
 
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 12.dp)
-                    .background(palette.background, RoundedCornerShape(12.dp))
-                    .padding(4.dp),
-                horizontalArrangement = Arrangement.spacedBy(2.dp),
+            val indicatorPosition by animateFloatAsState(
+                targetValue = section.ordinal.toFloat(),
+                animationSpec = spring(dampingRatio = 0.82f, stiffness = 650f),
+                label = "workspace-section-indicator",
+            )
+            BoxWithConstraints(
+                modifier = Modifier.fillMaxWidth().padding(top = 12.dp).selectableGroup(),
             ) {
-                DrawerSectionTab(
-                    icon = TroupeIcons.MessageSquare,
-                    contentDescription = stringResource(R.string.project_tab_chats),
-                    selected = section == MobileSection.Chats,
-                    onClick = { section = MobileSection.Chats },
-                )
-                DrawerSectionTab(
-                    icon = TroupeIcons.Terminal,
-                    contentDescription = stringResource(R.string.project_tab_terminals),
-                    selected = section == MobileSection.Terminals,
-                    onClick = { section = MobileSection.Terminals },
-                )
-                DrawerSectionTab(
-                    icon = TroupeIcons.FileCode,
-                    contentDescription = stringResource(R.string.shell_section_editors),
-                    selected = section == MobileSection.Editors,
-                    onClick = { section = MobileSection.Editors },
-                )
-                DrawerSectionTab(
-                    icon = TroupeIcons.Github,
-                    contentDescription = stringResource(R.string.shell_section_github),
-                    selected = section == MobileSection.Github,
-                    onClick = { section = MobileSection.Github },
+                HorizontalDivider(Modifier.align(Alignment.BottomCenter), color = palette.hairline)
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    DrawerSectionTab(
+                        icon = TroupeIcons.MessageSquare,
+                        contentDescription = stringResource(R.string.project_tab_chats),
+                        selected = section == MobileSection.Chats,
+                        onClick = { section = MobileSection.Chats },
+                    )
+                    DrawerSectionTab(
+                        icon = TroupeIcons.Terminal,
+                        contentDescription = stringResource(R.string.project_tab_terminals),
+                        selected = section == MobileSection.Terminals,
+                        onClick = { section = MobileSection.Terminals },
+                    )
+                    DrawerSectionTab(
+                        icon = TroupeIcons.FileCode,
+                        contentDescription = stringResource(R.string.shell_section_editors),
+                        selected = section == MobileSection.Editors,
+                        onClick = { section = MobileSection.Editors },
+                    )
+                    DrawerSectionTab(
+                        icon = TroupeIcons.Github,
+                        contentDescription = stringResource(R.string.shell_section_github),
+                        selected = section == MobileSection.Github,
+                        onClick = { section = MobileSection.Github },
+                    )
+                }
+                val slotWidth = maxWidth / MobileSection.entries.size
+                val indicatorWidth = 24.dp
+                Box(
+                    Modifier.align(Alignment.BottomStart)
+                        .offset {
+                            val center = slotWidth.toPx() * (indicatorPosition + 0.5f)
+                            IntOffset((center - indicatorWidth.toPx() / 2).roundToInt(), 0)
+                        }
+                        .size(width = indicatorWidth, height = 3.dp)
+                        .background(palette.brand, RoundedCornerShape(2.dp)),
                 )
             }
 
@@ -566,19 +586,13 @@ private fun RowScope.DrawerSectionTab(
     onClick: () -> Unit,
 ) {
     val palette = TroupeTheme.palette
-    val selectionAlpha by animateFloatAsState(
-        targetValue = if (selected) 1f else 0f,
-        animationSpec = tween(120, easing = TroupeEaseOut),
-        label = "workspace-selected",
-    )
     Column(
         modifier = Modifier
             .weight(1f)
             .heightIn(min = 48.dp)
             .clip(RoundedCornerShape(8.dp))
-            .drawBehind { drawRect(palette.elevated, alpha = selectionAlpha) }
-            .clickable(role = Role.Tab, onClick = onClick)
-            .semantics { this.selected = selected },
+            .selectable(selected = selected, role = Role.Tab, onClick = onClick)
+            .padding(top = 4.dp, bottom = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
     ) {

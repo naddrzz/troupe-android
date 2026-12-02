@@ -1,5 +1,11 @@
 package dev.troupe.android.chat.ui
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -10,6 +16,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -17,7 +24,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
@@ -31,7 +37,15 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -55,8 +69,11 @@ import dev.troupe.android.chat.protocol.SessionControls
 import dev.troupe.android.core.net.ApiResult
 import dev.troupe.android.core.net.ConnectionState
 import dev.troupe.android.core.protocol.Project
+import dev.troupe.android.core.theme.TroupeColors
 import dev.troupe.android.core.theme.TroupeTheme
 import dev.troupe.android.core.ui.TroupeButton
+import dev.troupe.android.core.ui.TroupeButtonVariant
+import dev.troupe.android.core.ui.TroupeEaseOut
 import dev.troupe.android.core.ui.TroupeIcons
 import dev.troupe.android.core.ui.SheetGroup
 import dev.troupe.android.core.ui.SheetRow
@@ -324,6 +341,7 @@ fun ChatStartView(
         }
     }
 
+    val needsAgent = agentSetup.loaded && selectedAgent == null && !viewOnly
     Column(
         // Transparent: the workspace shell paints the ambient light field behind this pane.
         modifier = modifier
@@ -332,114 +350,112 @@ fun ChatStartView(
     ) {
         Column(
             modifier = Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 18.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+                .padding(horizontal = 16.dp, vertical = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                MarkTile()
-                Text(stringResource(R.string.app_name), style = typo.labelMedium, color = palette.brandText)
-            }
-            Text(
-                text = stringResource(R.string.chat_launcher_heading),
-                style = typo.headlineSmall.copy(fontSize = 30.sp, letterSpacing = (-1).sp),
-                color = palette.foreground,
-            )
-            Text(
-                text = stringResource(
-                    if (isGitProject == true) R.string.chat_launcher_worktree_description
-                    else R.string.chat_launcher_description,
-                ),
-                color = palette.mutedForeground,
-                style = typo.bodyMedium,
-            )
+            ChatLaunchHero(project)
             if (viewOnly) {
                 Text(stringResource(R.string.chat_view_only), style = typo.bodySmall, color = palette.mutedForeground)
             }
             error?.let { Text(it, style = typo.bodySmall, color = palette.destructive) }
 
-            if (project?.path != null && !viewOnly && isGitProject == true) {
-                val current = worktrees.firstOrNull { it.path == cwd }
-                LauncherSection(stringResource(R.string.chat_launcher_worktree)) {
-                    SheetRow(
-                        title = current?.branch ?: current?.name?.takeIf { it.isNotBlank() }
-                            ?: stringResource(R.string.worktree_local),
-                        subtitle = stringResource(R.string.chat_launcher_current_worktree),
-                        value = stringResource(R.string.chat_launcher_selected),
-                        icon = { Icon(TroupeIcons.GitBranch, contentDescription = null) },
-                        showChevron = true,
-                        onClick = { worktreePickerOpen = true },
-                    )
-                }
-            }
-
-            if (agentSetup.loaded && selectedAgent == null && !viewOnly) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+            if (needsAgent) {
+                val shape = RoundedCornerShape(18.dp)
+                Column(
+                    modifier = Modifier.fillMaxWidth().background(palette.card, shape)
+                        .border(1.dp, palette.hairline, shape).padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    Text(
-                        text = stringResource(R.string.agents_none_ready),
-                        style = typo.bodySmall,
-                        color = palette.mutedForeground,
-                        modifier = Modifier.weight(1f),
-                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Text(stringResource(R.string.chat_launcher_agent_required), style = typo.titleMedium, color = palette.foreground)
+                        Text(stringResource(R.string.agents_none_ready), style = typo.bodySmall, color = palette.mutedForeground)
+                    }
                     TroupeButton(
                         text = stringResource(R.string.agents_set_up),
-                        variant = dev.troupe.android.core.ui.TroupeButtonVariant.Secondary,
                         onClick = onSetUpAgents,
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp),
                     )
                 }
             }
 
-            if (selectedAgent != null) {
-                LauncherSection(stringResource(R.string.session_settings_agent)) {
-                    SheetRow(
-                        title = selectedAgent.name,
-                        subtitle = options.chat?.controls?.available
-                            ?.firstOrNull { it.kind == SessionControlKind.Model }?.selection?.name,
-                        value = stringResource(R.string.chat_launcher_change_agent),
-                        icon = { AgentProviderIcon(selectedAgent.templateId ?: selectedAgent.configId) },
-                        enabled = !viewOnly && connection != null,
-                        showChevron = true,
-                        onClick = { launchSettingsFromLauncher = true },
-                    )
+            val canPickWorktree = project?.path != null && !viewOnly && isGitProject == true
+            if (canPickWorktree || selectedAgent != null) {
+                SheetGroup(label = stringResource(R.string.chat_launcher_context), surface = palette.card) {
+                    if (canPickWorktree) {
+                        val current = worktrees.firstOrNull { it.path == cwd }
+                        SheetRow(
+                            title = stringResource(R.string.chat_launcher_worktree),
+                            subtitle = current?.branch ?: current?.name?.takeIf { it.isNotBlank() }
+                                ?: stringResource(R.string.worktree_local),
+                            icon = { Icon(TroupeIcons.GitBranch, contentDescription = null) },
+                            showChevron = true,
+                            onClick = { worktreePickerOpen = true },
+                        )
+                    }
+                    if (selectedAgent != null) {
+                        if (canPickWorktree) SheetRowDivider(hasIcon = true)
+                        SheetRow(
+                            title = stringResource(R.string.session_settings_agent),
+                            subtitle = selectedAgent.name,
+                            value = options.chat?.controls?.available
+                                ?.firstOrNull { it.kind == SessionControlKind.Model }?.selection?.name,
+                            icon = { AgentProviderIcon(selectedAgent.templateId ?: selectedAgent.configId) },
+                            enabled = !viewOnly && connection != null,
+                            showChevron = true,
+                            onClick = { launchSettingsFromLauncher = true },
+                        )
+                    }
                 }
+            }
+            if (needsAgent && onOpenFiles != null) {
+                TroupeButton(
+                    text = stringResource(R.string.shell_browse_files),
+                    icon = TroupeIcons.Folder,
+                    variant = TroupeButtonVariant.Ghost,
+                    onClick = onOpenFiles,
+                )
             }
         }
 
-        // Pinned Composer V2
-        ComposerV2(
-            draft = draft,
-            onDraftChange = { draft = it },
-            placeholder = stringResource(R.string.chat_composer_label),
-            turnRunning = creating,
-            enabled = !viewOnly && connection != null,
-            agents = agents,
-            selectedAgentId = selectedAgent?.id,
-            onSelectAgent = { id ->
-                localAgentId = id
-                onSelectAgent(id)
-            },
-            onSetUpAgents = onSetUpAgents,
-            onSend = { launchNewChat() },
-            onCancel = { cancelLaunch() },
-            onOpenFiles = onOpenFiles,
-            sessionControls = options.chat?.controls ?: SessionControls(),
-            controlsNotice = options.notice,
-            updatingControl = options.updating,
-            onSetControl = ::setControl,
-            settingsVisible = settingsVisible || launchSettingsFromLauncher,
-            onDismissSettings = {
-                launchSettingsFromLauncher = false
-                inspectOptions = false
-                onDismissSettings?.invoke()
-            },
-            onOpenSettings = { inspectOptions = true },
-            preparingSettings = options.loading,
-            preparationError = options.error,
-            onRetryPreparation = { retryPreparation++ },
-        )
+        AnimatedVisibility(
+            visible = !needsAgent || settingsVisible || launchSettingsFromLauncher,
+            enter = fadeIn(tween(180, easing = TroupeEaseOut)) +
+                slideInVertically(tween(180, easing = TroupeEaseOut)) { it / 6 },
+            exit = fadeOut(tween(110)),
+        ) {
+            ComposerV2(
+                draft = draft,
+                onDraftChange = { draft = it },
+                placeholder = stringResource(R.string.chat_composer_label),
+                turnRunning = creating,
+                enabled = !needsAgent && !viewOnly && connection != null,
+                agents = agents,
+                selectedAgentId = selectedAgent?.id,
+                onSelectAgent = { id ->
+                    localAgentId = id
+                    onSelectAgent(id)
+                },
+                onSetUpAgents = onSetUpAgents,
+                onSend = { launchNewChat() },
+                onCancel = { cancelLaunch() },
+                onOpenFiles = onOpenFiles,
+                sessionControls = options.chat?.controls ?: SessionControls(),
+                controlsNotice = options.notice,
+                updatingControl = options.updating,
+                onSetControl = ::setControl,
+                settingsVisible = settingsVisible || launchSettingsFromLauncher,
+                onDismissSettings = {
+                    launchSettingsFromLauncher = false
+                    inspectOptions = false
+                    onDismissSettings?.invoke()
+                },
+                onOpenSettings = { inspectOptions = true },
+                preparingSettings = options.loading,
+                preparationError = options.error,
+                onRetryPreparation = { retryPreparation++ },
+            )
+        }
     }
 
     if (worktreePickerOpen && project?.path != null) {
@@ -505,25 +521,71 @@ fun ChatStartView(
 }
 
 @Composable
-private fun MarkTile() {
+private fun ChatLaunchHero(project: Project?) {
     val palette = TroupeTheme.palette
-    val shape = RoundedCornerShape(16.dp)
-    Box(
-        modifier = Modifier.size(60.dp).background(palette.brandText.copy(alpha = 0.14f), shape)
-            .border(1.dp, palette.border, shape),
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(TroupeIcons.MessageSquare, contentDescription = null, tint = palette.brandText, modifier = Modifier.size(26.dp))
+    val typo = TroupeTheme.typography
+    val accent = project?.color?.let(TroupeColors::project) ?: palette.brand
+    val shape = RoundedCornerShape(20.dp)
+    val tint = lerp(palette.card, accent, if (palette.isDark) 0.22f else 0.12f)
+    Box(Modifier.fillMaxWidth().heightIn(min = 178.dp)
+        .background(Brush.horizontalGradient(listOf(palette.card, tint)), shape)
+        .border(1.dp, lerp(palette.border, accent, 0.20f), shape)) {
+        WorktreeIllustration(accent, Modifier.align(Alignment.CenterEnd).padding(end = 16.dp).size(112.dp, 125.dp))
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    if (project == null) TroupeIcons.MessageSquare else TroupeIcons.Folder,
+                    contentDescription = null,
+                    tint = palette.brandText,
+                    modifier = Modifier.size(16.dp),
+                )
+                Text(
+                    text = project?.name ?: stringResource(R.string.chat_launcher_quick_chat),
+                    style = typo.labelLarge,
+                    color = palette.foreground,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+            Spacer(Modifier.height(3.dp))
+            Text(
+                text = stringResource(R.string.chat_launcher_heading),
+                style = typo.headlineSmall.copy(fontSize = 32.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-1).sp),
+                color = palette.foreground,
+            )
+            Text(
+                text = stringResource(if (project == null) R.string.chat_launcher_quick_hint else R.string.chat_launcher_project_hint),
+                style = typo.bodySmall,
+                color = palette.mutedForeground,
+                modifier = Modifier.fillMaxWidth(0.74f),
+            )
+        }
     }
 }
 
 @Composable
-private fun LauncherSection(label: String, content: @Composable () -> Unit) {
-    val palette = TroupeTheme.palette
-    Column(Modifier.fillMaxWidth()) {
-        Text(label, style = TroupeTheme.typography.labelMedium, color = palette.muted, modifier = Modifier.padding(bottom = 8.dp))
-        HorizontalDivider(color = palette.border)
-        content()
+private fun WorktreeIllustration(accent: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier) {
+        val trunk = size.width * 0.47f
+        val branch = size.width * 0.80f
+        val top = size.height * 0.16f
+        val fork = size.height * 0.60f
+        val bottom = size.height * 0.85f
+        val stroke = 2.dp.toPx()
+        drawLine(accent.copy(alpha = 0.34f), Offset(trunk, top), Offset(trunk, bottom), stroke, StrokeCap.Round)
+        val limb = Path().apply {
+            moveTo(trunk, fork)
+            cubicTo(trunk, fork - size.height * 0.20f, branch, fork - size.height * 0.14f, branch, top + size.height * 0.09f)
+        }
+        drawPath(limb, accent.copy(alpha = 0.55f), style = Stroke(stroke, cap = StrokeCap.Round))
+        listOf(Offset(trunk, top), Offset(trunk, bottom), Offset(branch, top + size.height * 0.09f)).forEach { node ->
+            drawCircle(accent.copy(alpha = 0.14f), 9.dp.toPx(), node)
+            drawCircle(accent.copy(alpha = 0.78f), 3.dp.toPx(), node)
+        }
     }
 }
 
