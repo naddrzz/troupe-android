@@ -2,12 +2,8 @@ package dev.troupe.android.core.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -56,19 +52,21 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import dev.troupe.android.core.theme.LocalTroupePalette
 import dev.troupe.android.core.theme.glass
 import dev.troupe.android.R
-
-/** iOS / Vaul sheet curve matching `src/renderer/components/ui/mobile-sheet.tsx`. */
-private val SheetSlideEasing = CubicBezierEasing(0.32f, 0.72f, 0f, 1f)
 
 /** Navigation stack inside a [TroupeMobileSheet], keeping root sheet height stable across pushes. */
 @Stable
@@ -204,30 +202,36 @@ fun TroupeMobileSheet(
     }
 }
 
-/** Horizontal iOS-style slide transition for pushed sub-sheets inside [TroupeMobileSheet]. */
+/** Directional transition for subpages inside [TroupeMobileSheet]. */
 @Composable
 fun <T> SheetStackContent(
     targetState: T,
     depthOf: (T) -> Int,
     content: @Composable (T) -> Unit,
 ) {
+    val direction = if (LocalLayoutDirection.current == LayoutDirection.Ltr) 1 else -1
+    val travel = with(LocalDensity.current) { 16.dp.roundToPx() } * direction
     AnimatedContent(
         targetState = targetState,
         transitionSpec = {
             val pushing = depthOf(targetState) >= depthOf(initialState)
-            val spec = tween<androidx.compose.ui.unit.IntOffset>(durationMillis = 320, easing = SheetSlideEasing)
-            val fadeSpec = tween<Float>(durationMillis = 150)
-            if (pushing) {
-                (slideInHorizontally(spec) { it } + fadeIn(fadeSpec)) togetherWith
-                    (slideOutHorizontally(spec) { -it / 3 } + fadeOut(fadeSpec))
+            val motion = if (pushing) {
+                troupeEnter(travel) togetherWith troupeExit(-travel / 2)
             } else {
-                (slideInHorizontally(spec) { -it / 3 } + fadeIn(fadeSpec)) togetherWith
-                    (slideOutHorizontally(spec) { it } + fadeOut(fadeSpec))
+                troupeEnter(-travel / 2, TroupePopDuration) togetherWith troupeExit(travel)
             }
+            motion.using(SizeTransform { _, _ ->
+                tween(if (pushing) TroupePushDuration else TroupePopDuration, easing = TroupeEaseOut)
+            })
         },
         label = "sheet-stack-content",
     ) { state ->
-        content(state)
+        val semantics = if (state == targetState) {
+            Modifier
+        } else {
+            Modifier.clearAndSetSemantics { hideFromAccessibility() }
+        }
+        Box(semantics.fillMaxWidth()) { content(state) }
     }
 }
 

@@ -1,6 +1,5 @@
 package dev.troupe.android.core.ui
 
-import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -49,7 +48,6 @@ enum class TroupeButtonVariant {
     Link,
 }
 
-private val TroupePressEasing = CubicBezierEasing(0.23f, 1f, 0.32f, 1f)
 
 /** Lyrebird buttons are pills. */
 val PillShape: Shape = RoundedCornerShape(50)
@@ -78,10 +76,10 @@ fun TroupeButton(
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
 
-    val shouldPressScale = variant != TroupeButtonVariant.Ghost && variant != TroupeButtonVariant.Link
+    val compress = pressed && enabled && variant != TroupeButtonVariant.Ghost && variant != TroupeButtonVariant.Link
     val scale by animateFloatAsState(
-        targetValue = if (shouldPressScale && pressed && enabled) 0.97f else 1f,
-        animationSpec = tween(durationMillis = 150, easing = TroupePressEasing),
+        targetValue = if (compress) 0.97f else 1f,
+        animationSpec = tween(durationMillis = if (compress) 85 else 140, easing = TroupeEaseOut),
         label = "troupe-button-scale",
     )
 

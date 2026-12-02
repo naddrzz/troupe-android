@@ -1,5 +1,8 @@
 package dev.troupe.android.core.nav
 
+import androidx.activity.BackEventCompat
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -8,9 +11,14 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.MotionDurationScale
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -21,7 +29,10 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
 import dev.troupe.android.chat.ChatScreen
 import dev.troupe.android.core.theme.TroupeTheme
+import dev.troupe.android.core.ui.TroupePopDuration
 import dev.troupe.android.core.ui.TroupeSpinner
+import dev.troupe.android.core.ui.troupeEnter
+import dev.troupe.android.core.ui.troupeExit
 import dev.troupe.android.lock.SettingsScreen
 import dev.troupe.android.pairing.ConnectServerScreen
 import dev.troupe.android.pairing.ConnectServerViewModel
@@ -106,7 +117,7 @@ fun TroupeNavHost(
         }
     }
 
-    val navScope = androidx.compose.runtime.rememberCoroutineScope()
+    val navScope = rememberCoroutineScope()
 
     // Also update active screen immediately whenever tab or Attention surface visibility changes.
     LaunchedEffect(shellState.activeServer?.id, shellState.workspace.activeTab, attentionSurfaceVisible) {
@@ -127,7 +138,34 @@ fun TroupeNavHost(
         onLinkHandled()
     }
 
-    NavHost(nav, startDestination = startDestination) {
+    val direction = if (LocalLayoutDirection.current == LayoutDirection.Ltr) 1 else -1
+    val distance = with(LocalDensity.current) { 24.dp.roundToPx() }
+    val travel = distance * direction
+    val motionScale = navScope.coroutineContext[MotionDurationScale]
+    NavHost(
+        navController = nav,
+        startDestination = startDestination,
+        modifier = Modifier.background(TroupeTheme.palette.background),
+        enterTransition = { troupeEnter(travel) },
+        exitTransition = { troupeExit(-travel / 3) },
+        popEnterTransition = { troupeEnter(-travel / 3, TroupePopDuration) },
+        popExitTransition = { troupeExit(travel) },
+        predictivePopEnterTransition = { edge ->
+            if (motionScale?.scaleFactor == 0f) {
+                EnterTransition.None
+            } else {
+                val offset = if (edge == BackEventCompat.EDGE_RIGHT) distance else -distance
+                troupeEnter(offset / 3, TroupePopDuration)
+            }
+        },
+        predictivePopExitTransition = { edge ->
+            if (motionScale?.scaleFactor == 0f) {
+                ExitTransition.None
+            } else {
+                troupeExit(if (edge == BackEventCompat.EDGE_RIGHT) -distance else distance)
+            }
+        },
+    ) {
         composable<WorkspaceShellRoute> {
             MobileWorkspaceShellScreen(
                 viewModel = shellViewModel,

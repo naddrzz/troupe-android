@@ -1,11 +1,7 @@
 package dev.troupe.android.shell
 
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -36,6 +32,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
@@ -57,6 +54,7 @@ import dev.troupe.android.core.theme.TroupeTheme
 import dev.troupe.android.core.ui.FadeEndText
 import dev.troupe.android.core.ui.SheetSearchField
 import dev.troupe.android.core.ui.TroupeButton
+import dev.troupe.android.core.ui.TroupeEaseOut
 import dev.troupe.android.core.ui.TroupeIconButton
 import dev.troupe.android.core.ui.TroupeIcons
 import dev.troupe.android.core.ui.TroupeMobileSheet
@@ -212,13 +210,8 @@ fun MobileShellDrawer(
                 )
             }
 
-            AnimatedContent(
-                targetState = section,
-                modifier = Modifier.weight(1f).fillMaxWidth(),
-                transitionSpec = { fadeIn(tween(160)) togetherWith fadeOut(tween(100)) },
-                label = "workspace-section",
-            ) { visibleSection ->
-                when (visibleSection) {
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+                when (section) {
                     MobileSection.Chats -> {
                         val resources = LocalResources.current
                         val untitledLabel = stringResource(R.string.chats_untitled)
@@ -573,13 +566,17 @@ private fun RowScope.DrawerSectionTab(
     onClick: () -> Unit,
 ) {
     val palette = TroupeTheme.palette
-    val background by animateColorAsState(if (selected) palette.elevated else Color.Transparent, tween(160), label = "workspace-selected")
+    val selectionAlpha by animateFloatAsState(
+        targetValue = if (selected) 1f else 0f,
+        animationSpec = tween(120, easing = TroupeEaseOut),
+        label = "workspace-selected",
+    )
     Column(
         modifier = Modifier
             .weight(1f)
             .heightIn(min = 48.dp)
             .clip(RoundedCornerShape(8.dp))
-            .background(background)
+            .drawBehind { drawRect(palette.elevated, alpha = selectionAlpha) }
             .clickable(role = Role.Tab, onClick = onClick)
             .semantics { this.selected = selected },
         horizontalAlignment = Alignment.CenterHorizontally,
