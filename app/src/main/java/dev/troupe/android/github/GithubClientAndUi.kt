@@ -2,7 +2,6 @@ package dev.troupe.android.github
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,10 +15,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
@@ -34,24 +33,27 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.troupe.android.R
 import dev.troupe.android.chat.markdown.MarkdownText
 import dev.troupe.android.core.net.ApiResult
 import dev.troupe.android.core.net.ServerApi
 import dev.troupe.android.core.theme.TroupeTheme
+import dev.troupe.android.core.ui.SheetGroup
+import dev.troupe.android.core.ui.SheetRow
 import dev.troupe.android.core.ui.StatusDot
 import dev.troupe.android.core.ui.TroupeButton
 import dev.troupe.android.core.ui.TroupeButtonVariant
+import dev.troupe.android.core.ui.TroupeIcons
 import dev.troupe.android.core.ui.TroupeSpinner
 import dev.troupe.android.pairing.ServerAddress
 import dev.troupe.android.servers.PairedServer
+import dev.troupe.android.shell.WorkspaceActionDock
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -206,10 +208,10 @@ fun MobileGithubDrawerSection(
 ) {
     val palette = TroupeTheme.palette
     val typo = TroupeTheme.typography
-    var kindFilter by remember { mutableStateOf("all") }
-    var items by remember { mutableStateOf<List<GithubListItemDto>>(emptyList()) }
-    var loading by remember { mutableStateOf(true) }
-    var error by remember { mutableStateOf<String?>(null) }
+    var kindFilter by remember(server?.id, cwd) { mutableStateOf("all") }
+    var items by remember(server?.id, cwd) { mutableStateOf<List<GithubListItemDto>>(emptyList()) }
+    var loading by remember(server?.id, cwd) { mutableStateOf(true) }
+    var error by remember(server?.id, cwd) { mutableStateOf<String?>(null) }
 
     if (server == null || cwd.isNullOrBlank()) {
         Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
@@ -238,8 +240,19 @@ fun MobileGithubDrawerSection(
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
+        val repository = items.asSequence().mapNotNull { repoLabel(it.url) }.firstOrNull()
+        if (repository != null) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(TroupeIcons.Github, contentDescription = null, tint = palette.brandText, modifier = Modifier.size(16.dp))
+                Text(repository, style = typo.bodySmall, color = palette.mutedForeground)
+            }
+        }
         Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             listOf(
@@ -247,16 +260,11 @@ fun MobileGithubDrawerSection(
                 "issue" to stringResource(R.string.github_filter_issues),
                 "pr" to stringResource(R.string.github_filter_prs),
             ).forEach { (id, label) ->
-                val selected = kindFilter == id
-                Text(
+                TroupeButton(
                     text = label,
-                    style = typo.labelMedium,
-                    color = if (selected) palette.foreground else palette.mutedForeground,
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .background(if (selected) palette.secondarySurface else palette.card)
-                        .clickable { kindFilter = id }
-                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                    variant = if (kindFilter == id) TroupeButtonVariant.Secondary else TroupeButtonVariant.Ghost,
+                    onClick = { kindFilter = id },
+                    modifier = Modifier.weight(1f),
                 )
             }
         }
@@ -268,47 +276,47 @@ fun MobileGithubDrawerSection(
                 items.isEmpty() -> Text(stringResource(R.string.github_empty), style = typo.bodyMedium, color = palette.mutedForeground, modifier = Modifier.align(Alignment.Center))
                 else -> LazyColumn(
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
                 ) {
+                    item {
+                        Text(
+                            stringResource(R.string.github_open_items),
+                            style = typo.labelMedium,
+                            color = palette.mutedForeground,
+                            modifier = Modifier.padding(bottom = 8.dp),
+                        )
+                    }
                     items(items, key = { "${it.kind}-${it.number}" }) { item ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .clickable { onOpenItem(item) }
-                                .padding(horizontal = 12.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            StatusDot(
-                                color = when (item.state) {
+                        HorizontalDivider(color = palette.hairline)
+                        SheetRow(
+                            title = item.title,
+                            subtitle = listOf("#${item.number}", item.author, item.checks.orEmpty())
+                                .filter { it.isNotBlank() }.joinToString(" \u00b7 "),
+                            leading = {
+                                Icon(
+                                    imageVector = if (item.kind == "pr") TroupeIcons.GitBranch else TroupeIcons.MessageSquare,
+                                    contentDescription = null,
+                                )
+                            },
+                            trailing = {
+                                StatusDot(color = when (item.state) {
                                     "open" -> palette.success
                                     "merged" -> palette.brandText
                                     else -> palette.mutedForeground
-                                },
-                            )
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "#${item.number} ${item.title}",
-                                    style = typo.bodyMedium,
-                                    color = palette.foreground,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                Text(
-                                    text = "${item.kind.uppercase()} · ${item.author}",
-                                    style = typo.labelSmall,
-                                    color = palette.mutedForeground,
-                                )
-                            }
-                        }
+                                })
+                            },
+                            onClick = { onOpenItem(item) },
+                        )
                     }
                 }
             }
         }
     }
 }
+
+private fun repoLabel(url: String): String? =
+    url.toHttpUrlOrNull()?.pathSegments?.take(2)?.filter { it.isNotBlank() }
+        ?.takeIf { it.size == 2 }?.joinToString(" / ")
 
 /** GitHub Issue / PR detail pane (`WorkspaceTab.GithubItem`). */
 @Composable
@@ -378,93 +386,73 @@ fun GithubItemPane(
                         .fillMaxWidth()
                         .verticalScroll(rememberScrollState())
                         .padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
-                    Text(text = "#${item.number} ${item.title}", style = typo.titleLarge, color = palette.foreground)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            text = item.state.uppercase(),
-                            style = typo.labelSmall,
-                            color = palette.foreground,
-                            modifier = Modifier
-                                .clip(CircleShape)
-                                .background(palette.secondarySurface)
-                                .padding(horizontal = 8.dp, vertical = 3.dp),
+                    val itemScope = listOfNotNull("#${item.number}", repoLabel(item.url))
+                    Text(itemScope.joinToString(" / "), style = typo.bodySmall, color = palette.mutedForeground)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        GithubMetric(
+                            label = stringResource(R.string.github_status),
+                            value = item.state.replaceFirstChar { it.uppercase() },
+                            modifier = Modifier.weight(1f),
                         )
-                        Text(text = item.author, style = typo.bodySmall, color = palette.mutedForeground)
+                        if (item.author.isNotBlank()) {
+                            GithubMetric(
+                                label = stringResource(R.string.github_author),
+                                value = item.author,
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
                     }
                     if (actionError != null) {
-                        Text(
-                            text = actionError!!,
-                            style = typo.bodySmall,
-                            color = palette.destructive,
-                        )
+                        Text(actionError!!, style = typo.bodySmall, color = palette.destructive)
                     }
-                    if (item.kind == "pr" && item.state == "open" && !viewOnly) {
-                        TroupeButton(
-                            text = stringResource(R.string.github_merge_pr),
-                            variant = TroupeButtonVariant.Secondary,
-                            enabled = !merging,
-                            loading = merging,
-                            onClick = {
-                                if (merging) return@TroupeButton
-                                merging = true
-                                actionError = null
-                                scope.launch {
-                                    when (val res = githubApi.mergePr(server.address, tokenProvider(), cwd, repo, number)) {
-                                        is ApiResult.Ok -> load()
-                                        is ApiResult.ServerError -> actionError = res.message
-                                        ApiResult.Unauthorized -> actionError = "Authentication required. Re-enter your server token."
-                                        else -> actionError = "Could not merge pull request."
-                                    }
-                                    merging = false
-                                }
-                            },
-                        )
-                    }
-                    HorizontalDivider(color = palette.hairline, thickness = 0.5.dp)
                     if (item.body.isNotBlank()) {
-                        MarkdownText(markdown = item.body)
-                    }
-                    if (item.comments.isNotEmpty()) {
-                        HorizontalDivider(color = palette.hairline, thickness = 0.5.dp)
-                        Text(
-                            text = stringResource(R.string.github_comments, item.comments.size),
-                            style = typo.titleSmall,
-                            color = palette.foreground,
-                        )
-                        item.comments.forEach { comment ->
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(palette.card)
-                                    .border(0.5.dp, palette.border, RoundedCornerShape(10.dp))
-                                    .padding(12.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                Text(text = comment.author, style = typo.labelMedium, color = palette.brandText)
-                                MarkdownText(markdown = comment.body)
+                        SheetGroup(label = stringResource(R.string.github_description)) {
+                            Column(Modifier.padding(vertical = 8.dp)) {
+                                MarkdownText(markdown = item.body)
                             }
                         }
                     }
-                }
-
-                if (!viewOnly) {
-                    HorizontalDivider(color = palette.hairline, thickness = 0.5.dp)
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(12.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
+                    item.item.checks?.takeIf { it.isNotBlank() }?.let { checks ->
+                        SheetGroup(label = stringResource(R.string.github_checks)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 12.dp),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(TroupeIcons.Check, contentDescription = null, tint = palette.mutedForeground, modifier = Modifier.size(18.dp))
+                                Text(checks, style = typo.bodyMedium, color = palette.foreground)
+                            }
+                        }
+                    }
+                    if (item.comments.isNotEmpty()) {
+                        SheetGroup(label = stringResource(R.string.github_comments, item.comments.size)) {
+                            item.comments.forEachIndexed { index, comment ->
+                                if (index > 0) HorizontalDivider(color = palette.hairline)
+                                Column(
+                                    modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    Text(text = comment.author, style = typo.labelMedium, color = palette.brandText)
+                                    MarkdownText(markdown = comment.body)
+                                }
+                            }
+                        }
+                    }
+                    if (!viewOnly) {
                         OutlinedTextField(
                             value = commentText,
                             onValueChange = { commentText = it },
-                            placeholder = { Text(stringResource(R.string.github_add_comment)) },
+                            label = { Text(stringResource(R.string.github_add_comment)) },
+                            enabled = !sending && !merging,
                             singleLine = false,
                             maxLines = 3,
                             textStyle = typo.bodyLarge,
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier.fillMaxWidth(),
                             colors = OutlinedTextFieldDefaults.colors(
                                 focusedBorderColor = palette.ring,
                                 unfocusedBorderColor = palette.border,
@@ -472,36 +460,79 @@ fun GithubItemPane(
                                 unfocusedTextColor = palette.foreground,
                             ),
                         )
+                    }
+                }
+                if (!viewOnly) {
+                    val canMerge = item.kind == "pr" && item.state == "open"
+                    WorkspaceActionDock {
                         TroupeButton(
                             text = stringResource(R.string.chat_send),
-                            enabled = commentText.isNotBlank(),
+                            variant = if (canMerge) TroupeButtonVariant.Secondary else TroupeButtonVariant.Default,
+                            enabled = !merging && commentText.isNotBlank(),
                             loading = sending,
+                            modifier = Modifier.weight(1f),
                             onClick = {
                                 val textToSend = commentText.trim()
                                 sending = true
                                 actionError = null
                                 scope.launch {
-                                    when (val res = githubApi.comment(server.address, tokenProvider(), cwd, repo, kind, number, textToSend)) {
-                                        is ApiResult.Ok -> {
-                                            commentText = ""
-                                            sending = false
-                                            load()
+                                    try {
+                                        when (val result = githubApi.comment(server.address, tokenProvider(), cwd, repo, kind, number, textToSend)) {
+                                            is ApiResult.Ok -> {
+                                                commentText = ""
+                                                load()
+                                            }
+                                            is ApiResult.ServerError -> actionError = result.message
+                                            ApiResult.Unauthorized -> actionError = "Authentication required. Re-enter your server token."
+                                            else -> actionError = "Could not post comment."
                                         }
-                                        is ApiResult.ServerError -> {
-                                            actionError = res.message
-                                            sending = false
-                                        }
-                                        else -> {
-                                            actionError = "Could not post comment."
-                                            sending = false
-                                        }
+                                    } finally {
+                                        sending = false
                                     }
                                 }
                             },
                         )
+                        if (canMerge) {
+                            TroupeButton(
+                                text = stringResource(R.string.github_merge_pr),
+                                enabled = !sending,
+                                loading = merging,
+                                modifier = Modifier.weight(1f),
+                                onClick = {
+                                    merging = true
+                                    actionError = null
+                                    scope.launch {
+                                        try {
+                                            when (val result = githubApi.mergePr(server.address, tokenProvider(), cwd, repo, number)) {
+                                                is ApiResult.Ok -> load()
+                                                is ApiResult.ServerError -> actionError = result.message
+                                                ApiResult.Unauthorized -> actionError = "Authentication required. Re-enter your server token."
+                                                else -> actionError = "Could not merge pull request."
+                                            }
+                                        } finally {
+                                            merging = false
+                                        }
+                                    }
+                                },
+                            )
+                        }
                     }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun GithubMetric(label: String, value: String, modifier: Modifier = Modifier) {
+    val palette = TroupeTheme.palette
+    val typography = TroupeTheme.typography
+    val shape = RoundedCornerShape(12.dp)
+    Column(
+        modifier = modifier.clip(shape).background(palette.card).border(1.dp, palette.border, shape).padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Text(label, style = typography.labelMedium, color = palette.mutedForeground)
+        Text(value, style = typography.titleSmall, color = palette.foreground)
     }
 }

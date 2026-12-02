@@ -2,43 +2,42 @@ package dev.troupe.android.terminal.render
 
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.graphics.BlendMode
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.CompositingStrategy
-import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import dev.troupe.android.R
+import dev.troupe.android.core.theme.MonoFamily
 import dev.troupe.android.core.theme.TroupeTheme
 import dev.troupe.android.core.ui.TroupeIcons
 
@@ -55,152 +54,101 @@ enum class TerminalKey(val sequence: String, @StringRes val label: Int, @StringR
     PageDown("\u001b[6~", R.string.key_page_down, R.string.key_page_down_description),
 }
 
-/**
- * 1:1 port of Troupe's `MobileTerminalControls.tsx`:
- * Single 52dp bar (`card` surface, 0.5dp top border) with fixed Keyboard toggle + fixed Paste
- * + hairline divider + horizontally scrollable 9 keys with a 24dp right-edge fade when more keys
- * sit off-screen. Every control preserves the 44dp touch floor.
- */
+
 @Composable
 fun KeyBar(
     enabled: Boolean,
     onKey: (TerminalKey) -> Unit,
     onPaste: () -> Unit,
+    onToggleKeyboard: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val palette = TroupeTheme.palette
-    val typo = TroupeTheme.typography
-    var expanded by remember { mutableStateOf(true) }
-    val scrollState = rememberScrollState()
-    val hasMoreRight = scrollState.value < scrollState.maxValue
-
-    Box(modifier = modifier.fillMaxWidth().background(palette.card)) {
-        HorizontalDivider(
-            color = palette.border,
-            thickness = 0.5.dp,
-            modifier = Modifier.align(Alignment.TopCenter),
-        )
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 52.dp)
-                .padding(horizontal = 8.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            // Fixed Slot 1: Show/hide key lane toggle
-            Box(
-                modifier = Modifier
-                    .size(44.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .clickable(role = Role.Button) { expanded = !expanded },
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = TroupeIcons.Keyboard,
-                    contentDescription = stringResource(R.string.terminal_toggle_keys),
-                    tint = if (expanded) palette.foreground else palette.mutedForeground,
-                    modifier = Modifier.size(18.dp),
-                )
+    var navigationOpen by rememberSaveable { mutableStateOf(false) }
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        KeyRow { stretches ->
+            KeyCapButton(stringResource(R.string.terminal_keyboard), enabled, onToggleKeyboard) {
+                Icon(TroupeIcons.Keyboard, contentDescription = null, modifier = Modifier.size(17.dp))
             }
-
-            // Fixed Slot 2: Paste button
-            Row(
-                modifier = Modifier
-                    .heightIn(min = 44.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .clickable(enabled = enabled, role = Role.Button, onClick = onPaste)
-                    .padding(horizontal = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(5.dp),
+            KeyCapButton(stringResource(R.string.key_paste), enabled, onPaste) {
+                Icon(TroupeIcons.ClipboardPaste, contentDescription = null, modifier = Modifier.size(16.dp))
+            }
+            val stretchKey = if (stretches) Modifier.weight(1f) else Modifier
+            PrimaryKeys.forEach { key -> TerminalKeyButton(key, enabled, onKey, stretchKey) }
+            KeyCapButton(
+                description = stringResource(if (navigationOpen) R.string.terminal_navigation_close else R.string.terminal_navigation_open),
+                enabled = enabled,
+                onClick = { navigationOpen = !navigationOpen },
             ) {
                 Icon(
-                    imageVector = TroupeIcons.ClipboardPaste,
+                    if (navigationOpen) TroupeIcons.ChevronDown else TroupeIcons.ArrowUp,
                     contentDescription = null,
-                    tint = if (enabled) palette.foreground else palette.disabledForeground,
-                    modifier = Modifier.size(15.dp),
+                    modifier = Modifier.size(16.dp),
                 )
-                Text(
-                    text = stringResource(R.string.key_paste),
-                    style = typo.labelLarge,
-                    color = if (enabled) palette.foreground else palette.disabledForeground,
-                )
-            }
-
-            // Vertical hairline separator
-            Box(
-                modifier = Modifier
-                    .width(0.5.dp)
-                    .height(24.dp)
-                    .background(palette.border),
-            )
-
-            // Scrollable 9-key lane with 24dp end-fade when more keys lie off-screen
-            if (expanded) {
-                Row(
-                    modifier = Modifier
-                        .weight(1f)
-                        .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-                        .drawWithContent {
-                            drawContent()
-                            if (hasMoreRight && size.width > 0f) {
-                                val fadePx = 24.dp.toPx().coerceAtMost(size.width)
-                                val startFrac = ((size.width - fadePx) / size.width).coerceIn(0f, 1f)
-                                drawRect(
-                                    brush = Brush.horizontalGradient(
-                                        colorStops = arrayOf(
-                                            0f to Color.Black,
-                                            startFrac to Color.Black,
-                                            1f to Color.Transparent,
-                                        ),
-                                    ),
-                                    blendMode = BlendMode.DstIn,
-                                )
-                            }
-                        }
-                        .horizontalScroll(scrollState)
-                        .padding(vertical = 2.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    TerminalKey.entries.forEach { key ->
-                        KeyCapButton(
-                            label = stringResource(key.label),
-                            description = stringResource(key.description),
-                            enabled = enabled,
-                            onClick = { onKey(key) },
-                        )
-                    }
-                }
             }
         }
+        if (navigationOpen) KeyRow { stretches ->
+            val stretchKey = if (stretches) Modifier.weight(1f) else Modifier
+            NavigationKeys.forEach { key -> TerminalKeyButton(key, enabled, onKey, stretchKey) }
+        }
+    }
+}
+
+private val PrimaryKeys = listOf(TerminalKey.Esc, TerminalKey.Tab, TerminalKey.CtrlC)
+private val NavigationKeys = listOf(TerminalKey.Left, TerminalKey.Up, TerminalKey.Down, TerminalKey.Right, TerminalKey.PageUp, TerminalKey.PageDown)
+private val KeyShape = RoundedCornerShape(8.dp)
+
+@Composable
+private fun KeyRow(content: @Composable RowScope.(stretches: Boolean) -> Unit) {
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val stretches = maxWidth >= 318.dp && LocalDensity.current.fontScale <= 1.3f
+        Row(
+            modifier = if (stretches) Modifier.fillMaxWidth() else Modifier.horizontalScroll(rememberScrollState()),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            content = { content(stretches) },
+        )
+    }
+}
+
+@Composable
+private fun TerminalKeyButton(
+    key: TerminalKey,
+    enabled: Boolean,
+    onKey: (TerminalKey) -> Unit,
+    modifier: Modifier,
+) {
+    KeyCapButton(stringResource(key.description), enabled, { onKey(key) }, modifier) {
+        Text(
+            text = stringResource(if (key == TerminalKey.CtrlC) R.string.terminal_control_c_short else key.label),
+            fontFamily = MonoFamily,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+        )
     }
 }
 
 @Composable
 private fun KeyCapButton(
-    label: String,
     description: String,
     enabled: Boolean,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
 ) {
     val palette = TroupeTheme.palette
-    val typo = TroupeTheme.typography
     Box(
-        modifier = Modifier
-            .heightIn(min = 44.dp)
-            .clip(RoundedCornerShape(8.dp))
-            .background(palette.keycapFill)
-            .border(0.5.dp, palette.popoverEdge, RoundedCornerShape(8.dp))
+        modifier = modifier
+            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+            .clip(KeyShape)
+            .background(palette.elevated)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-            .semantics { contentDescription = description }
-            .padding(horizontal = 12.dp),
+            .semantics(mergeDescendants = true) { contentDescription = description }
+            .padding(horizontal = 4.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Text(
-            text = label,
-            style = typo.labelLarge,
-            color = if (enabled) palette.foreground else palette.disabledForeground,
-        )
+        CompositionLocalProvider(LocalContentColor provides if (enabled) palette.foreground else palette.disabledForeground) {
+            content()
+        }
     }
 }

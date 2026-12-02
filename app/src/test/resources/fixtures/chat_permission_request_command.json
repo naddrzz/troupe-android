@@ -1,0 +1,16 @@
+{
+  "agentId": "agent-1",
+  "sessionId": "s1",
+  "requestId": "run-tests",
+  "toolCall": {
+    "toolCallId": "tc-run-tests",
+    "title": "Run focused unit tests",
+    "kind": "execute",
+    "rawInput": { "command": "./gradlew testDebugUnitTest --tests *BackoffTest" }
+  },
+  "options": [
+    { "optionId": "reject", "name": "Reject", "kind": "reject_once" },
+    { "optionId": "once", "name": "Allow once", "kind": "allow_once" },
+    { "optionId": "always", "name": "Always allow", "kind": "allow_always" }
+  ]
+}

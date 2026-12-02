@@ -2,27 +2,22 @@ package dev.troupe.android.files
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -39,6 +34,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -58,6 +56,7 @@ import dev.troupe.android.core.ui.TroupeIconButton
 import dev.troupe.android.core.ui.TroupeIcons
 import dev.troupe.android.core.ui.TroupeMobileSheet
 import dev.troupe.android.core.ui.TroupeSpinner
+import dev.troupe.android.shell.WorkspaceActionDock
 import dev.troupe.android.pairing.ServerAddress
 import dev.troupe.android.servers.PairedServer
 import dev.troupe.android.workspace.DirectoryEntry
@@ -147,25 +146,27 @@ fun MobileFileExplorerSheet(
     tokenProvider: suspend () -> String?,
     onDismiss: () -> Unit,
     onOpenFile: (filePath: String) -> Unit,
+    scopeLabel: String? = null,
 ) {
     val palette = TroupeTheme.palette
     val typo = TroupeTheme.typography
     val scope = rememberCoroutineScope()
 
-    var currentPath by remember(rootPath) { mutableStateOf(rootPath) }
-    var entries by remember { mutableStateOf<List<DirectoryEntry>>(emptyList()) }
-    var loading by remember { mutableStateOf(true) }
-    var error by remember { mutableStateOf<String?>(null) }
-    var query by remember { mutableStateOf("") }
-    var creatingKind by remember { mutableStateOf<String?>(null) } // "file" or "dir"
-    var newName by remember { mutableStateOf("") }
-    var createError by remember(currentPath) { mutableStateOf<String?>(null) }
+    var currentPath by remember(server.id, rootPath) { mutableStateOf(rootPath) }
+    var entries by remember(server.id, rootPath) { mutableStateOf<List<DirectoryEntry>>(emptyList()) }
+    var loading by remember(server.id, rootPath) { mutableStateOf(true) }
+    var error by remember(server.id, rootPath) { mutableStateOf<String?>(null) }
+    var query by remember(server.id, rootPath) { mutableStateOf("") }
+    var creatingKind by remember(server.id, rootPath) { mutableStateOf<String?>(null) }
+    var newName by remember(server.id, rootPath) { mutableStateOf("") }
+    var creating by remember(server.id, currentPath) { mutableStateOf(false) }
+    var createError by remember(server.id, currentPath) { mutableStateOf<String?>(null) }
     // Row actions (Troupe's "Actions for X" sheet): the entry acted on, and what is being asked.
-    var actionEntry by remember(currentPath) { mutableStateOf<DirectoryEntry?>(null) }
-    var actionMode by remember(currentPath) { mutableStateOf(FileAction.Menu) }
-    var renameText by remember(currentPath) { mutableStateOf("") }
-    var actionError by remember(currentPath) { mutableStateOf<String?>(null) }
-    var actionBusy by remember(currentPath) { mutableStateOf(false) }
+    var actionEntry by remember(server.id, currentPath) { mutableStateOf<DirectoryEntry?>(null) }
+    var actionMode by remember(server.id, currentPath) { mutableStateOf(FileAction.Menu) }
+    var renameText by remember(server.id, currentPath) { mutableStateOf("") }
+    var actionError by remember(server.id, currentPath) { mutableStateOf<String?>(null) }
+    var actionBusy by remember(server.id, currentPath) { mutableStateOf(false) }
 
     fun load(path: String) {
         loading = true
@@ -195,7 +196,7 @@ fun MobileFileExplorerSheet(
         }
     }
 
-    LaunchedEffect(currentPath) { load(currentPath) }
+    LaunchedEffect(server.id, currentPath) { load(currentPath) }
 
     fun runAction(failure: String, call: suspend (token: String?) -> ApiResult<Unit>) {
         if (actionBusy) return
@@ -224,48 +225,70 @@ fun MobileFileExplorerSheet(
         }
     }
 
-    val canGoUp = currentPath.trimEnd('/') != rootPath.trimEnd('/') && currentPath.startsWith(rootPath.trimEnd('/'))
+    val canGoUp = currentPath.trimEnd('/') != rootPath.trimEnd('/') && currentPath.startsWith(rootPath.trimEnd('/') + "/")
     val relative = currentPath.removePrefix(rootPath).trimStart('/').ifEmpty { stringResource(R.string.files_project_files) }
+    val activeAction = actionEntry?.takeUnless { viewOnly }
 
     TroupeMobileSheet(
-        title = stringResource(R.string.shell_files),
-        subtitle = relative,
-        canPop = canGoUp,
+        title = stringResource(if (activeAction == null) R.string.shell_files else R.string.files_action_title),
+        subtitle = activeAction?.name ?: scopeLabel,
+        icon = if (activeAction == null) TroupeIcons.Folder else TroupeIcons.FileCode,
+        heightFraction = .88f,
+        canPop = activeAction != null || canGoUp || creatingKind != null,
         onPop = {
-            if (canGoUp) {
-                currentPath = currentPath.trimEnd('/').substringBeforeLast('/').ifEmpty { rootPath }
+            when {
+                activeAction != null -> if (!actionBusy) actionEntry = null
+                creatingKind != null -> if (!creating) creatingKind = null
+                canGoUp -> {
+                    query = ""
+                    currentPath = currentPath.trimEnd('/').substringBeforeLast('/').ifEmpty { rootPath }
+                }
             }
         },
         onDismiss = onDismiss,
+        footer = if (viewOnly || activeAction != null) null else ({
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TroupeButton(
+                    text = stringResource(R.string.files_new_folder),
+                    variant = TroupeButtonVariant.Secondary,
+                    enabled = !creating,
+                    onClick = {
+                        creatingKind = "dir"
+                        createError = null
+                    },
+                    modifier = Modifier.weight(1f),
+                )
+                TroupeButton(
+                    text = stringResource(R.string.files_new_file),
+                    icon = TroupeIcons.Plus,
+                    enabled = !creating,
+                    onClick = {
+                        creatingKind = "file"
+                        createError = null
+                    },
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }),
     ) {
         Column(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+            modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
+            if (activeAction == null) {
                 SheetSearchField(
                     value = query,
                     onValueChange = { query = it },
                     placeholder = stringResource(R.string.files_filter_placeholder),
-                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(12.dp),
                 )
-                if (!viewOnly) {
-                    TroupeIconButton(
-                        icon = TroupeIcons.Plus,
-                        contentDescription = stringResource(R.string.files_new_file),
-                        onClick = {
-                            creatingKind = if (creatingKind == null) "file" else null
-                            createError = null
-                        },
-                    )
-                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(TroupeIcons.Folder, contentDescription = null, tint = palette.mutedForeground, modifier = Modifier.size(16.dp))
+                Text(relative, style = typo.bodySmall, color = palette.mutedForeground)
             }
 
-            if (creatingKind != null && !viewOnly) {
+            if (creatingKind != null && !viewOnly && activeAction == null) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -275,26 +298,6 @@ fun MobileFileExplorerSheet(
                         .padding(12.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        TroupeButton(
-                            text = stringResource(R.string.files_new_file),
-                            variant = if (creatingKind == "file") TroupeButtonVariant.Secondary else TroupeButtonVariant.Outline,
-                            onClick = {
-                                creatingKind = "file"
-                                createError = null
-                            },
-                            modifier = Modifier.weight(1f),
-                        )
-                        TroupeButton(
-                            text = stringResource(R.string.files_new_folder),
-                            variant = if (creatingKind == "dir") TroupeButtonVariant.Secondary else TroupeButtonVariant.Outline,
-                            onClick = {
-                                creatingKind = "dir"
-                                createError = null
-                            },
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
                     OutlinedTextField(
                         value = newName,
                         onValueChange = {
@@ -302,6 +305,8 @@ fun MobileFileExplorerSheet(
                             createError = null
                         },
                         placeholder = { Text(if (creatingKind == "file") "index.ts" else "components") },
+                        label = { Text(stringResource(if (creatingKind == "file") R.string.files_new_file else R.string.files_new_folder)) },
+                        enabled = !creating,
                         singleLine = true,
                         textStyle = typo.bodyLarge,
                         modifier = Modifier.fillMaxWidth(),
@@ -317,7 +322,9 @@ fun MobileFileExplorerSheet(
                     }
                     TroupeButton(
                         text = stringResource(R.string.files_create),
-                        enabled = newName.isNotBlank(),
+                        enabled = !loading && error == null && newName.isNotBlank() &&
+                            newName.trim() !in listOf(".", "..") && '/' !in newName && '\\' !in newName,
+                        loading = creating,
                         onClick = {
                             val cleanName = newName.trim()
                             if (entries.any { it.name == cleanName }) {
@@ -327,12 +334,17 @@ fun MobileFileExplorerSheet(
                             createError = null
                             val target = "${currentPath.trimEnd('/')}/$cleanName"
                             val kind = creatingKind
+                            creating = true
                             scope.launch {
-                                val token = tokenProvider()
-                                val res = if (kind == "dir") {
-                                    filesApi.mkdir(server.address, token, target)
-                                } else {
-                                    filesApi.write(server.address, token, target, "")
+                                val res = try {
+                                    val token = tokenProvider()
+                                    if (kind == "dir") {
+                                        filesApi.mkdir(server.address, token, target)
+                                    } else {
+                                        filesApi.write(server.address, token, target, "")
+                                    }
+                                } finally {
+                                    creating = false
                                 }
                                 if (res is ApiResult.Ok) {
                                     creatingKind = null
@@ -358,7 +370,7 @@ fun MobileFileExplorerSheet(
                 }
             }
 
-            actionEntry?.takeIf { !viewOnly }?.let { entry ->
+            activeAction?.let { entry ->
                 FileActionCard(
                     entry = entry,
                     mode = actionMode,
@@ -398,7 +410,7 @@ fun MobileFileExplorerSheet(
                 )
             }
 
-            when {
+            if (activeAction == null) when {
                 loading -> Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
                     TroupeSpinner(size = 20.dp)
                 }
@@ -413,7 +425,7 @@ fun MobileFileExplorerSheet(
                             modifier = Modifier.padding(16.dp),
                         )
                     } else {
-                        SheetGroup {
+                        SheetGroup(label = stringResource(R.string.files_folder_entries)) {
                             visible.forEachIndexed { idx, entry ->
                                 if (idx > 0) SheetRowDivider()
                                 SheetRow(
@@ -434,7 +446,7 @@ fun MobileFileExplorerSheet(
                                                     contentDescription = stringResource(R.string.files_actions_for, entry.name),
                                                     onClick = {
                                                         // One action at a time: its answer belongs to the card that asked.
-                                                        if (actionBusy) return@TroupeIconButton
+                                                        if (actionBusy || creating) return@TroupeIconButton
                                                         actionEntry = entry
                                                         actionMode = FileAction.Menu
                                                         renameText = entry.name
@@ -455,6 +467,7 @@ fun MobileFileExplorerSheet(
                                         }
                                     },
                                     onClick = {
+                                        if (creating) return@SheetRow
                                         if (entry.isDirectory) {
                                             query = ""
                                             currentPath = entry.path
@@ -492,46 +505,40 @@ private fun FileActionCard(
 ) {
     val palette = TroupeTheme.palette
     val typo = TroupeTheme.typography
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(palette.elevated)
-            .border(0.5.dp, palette.border, RoundedCornerShape(12.dp))
-            .padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Text(
-            text = if (mode == FileAction.Delete) stringResource(R.string.files_delete_title, entry.name) else entry.name,
-            style = typo.titleSmall,
-            color = palette.foreground,
-        )
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         when (mode) {
             FileAction.Menu -> {
-                TroupeButton(
-                    text = stringResource(R.string.files_rename),
-                    variant = TroupeButtonVariant.Secondary,
-                    enabled = !busy,
-                    onClick = { onMode(FileAction.Rename) },
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                if (!entry.isDirectory) {
-                    TroupeButton(
-                        text = stringResource(R.string.files_duplicate),
-                        variant = TroupeButtonVariant.Secondary,
+                SheetGroup(label = entry.name) {
+                    SheetRow(
+                        title = stringResource(R.string.files_rename),
+                        leading = { Icon(TroupeIcons.Edit, contentDescription = null) },
                         enabled = !busy,
-                        loading = busy,
-                        onClick = onDuplicate,
-                        modifier = Modifier.fillMaxWidth(),
+                        showChevron = true,
+                        onClick = { onMode(FileAction.Rename) },
+                    )
+                    if (!entry.isDirectory) {
+                        SheetRowDivider()
+                        SheetRow(
+                            title = stringResource(R.string.files_duplicate),
+                            leading = { Icon(TroupeIcons.Copy, contentDescription = null) },
+                            enabled = !busy,
+                            onClick = onDuplicate,
+                        )
+                    }
+                }
+                SheetGroup {
+                    SheetRow(
+                        title = stringResource(R.string.files_delete),
+                        subtitle = stringResource(
+                            if (entry.isDirectory) R.string.files_delete_folder_body else R.string.files_delete_file_body,
+                        ),
+                        leading = { Icon(TroupeIcons.Trash, contentDescription = null) },
+                        enabled = !busy,
+                        destructive = true,
+                        showChevron = true,
+                        onClick = { onMode(FileAction.Delete) },
                     )
                 }
-                TroupeButton(
-                    text = stringResource(R.string.files_delete),
-                    variant = TroupeButtonVariant.Destructive,
-                    enabled = !busy,
-                    onClick = { onMode(FileAction.Delete) },
-                    modifier = Modifier.fillMaxWidth(),
-                )
             }
             FileAction.Rename -> {
                 OutlinedTextField(
@@ -550,7 +557,7 @@ private fun FileActionCard(
                 )
                 TroupeButton(
                     text = stringResource(R.string.files_rename),
-                    enabled = !busy && renameText.isNotBlank() && renameText.trim() != entry.name && '/' !in renameText,
+                    enabled = !busy && renameText.isNotBlank() && renameText.trim() != entry.name && '/' !in renameText && '\\' !in renameText && renameText.trim() !in listOf(".", ".."),
                     loading = busy,
                     onClick = onRename,
                     modifier = Modifier.fillMaxWidth(),
@@ -573,12 +580,15 @@ private fun FileActionCard(
             }
         }
         if (error != null) Text(error, style = typo.bodySmall, color = palette.destructive)
-        TroupeButton(
-            text = stringResource(R.string.files_cancel),
-            variant = TroupeButtonVariant.Ghost,
-            onClick = onCancel,
-            modifier = Modifier.fillMaxWidth(),
-        )
+        if (mode != FileAction.Menu) {
+            TroupeButton(
+                text = stringResource(R.string.files_cancel),
+                variant = TroupeButtonVariant.Ghost,
+                enabled = !busy,
+                onClick = onCancel,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
     }
 }
 
@@ -600,13 +610,13 @@ fun CodeEditorPane(
     val typo = TroupeTheme.typography
     val scope = rememberCoroutineScope()
 
-    var original by remember(filePath) { mutableStateOf("") }
-    var content by remember(filePath) { mutableStateOf("") }
-    var loading by remember(filePath) { mutableStateOf(true) }
-    var readSucceeded by remember(filePath) { mutableStateOf(false) }
-    var saving by remember { mutableStateOf(false) }
-    var error by remember(filePath) { mutableStateOf<String?>(null) }
-    var previewMarkdown by remember(filePath) { mutableStateOf(false) }
+    var original by remember(server.id, filePath) { mutableStateOf("") }
+    var content by remember(server.id, filePath) { mutableStateOf("") }
+    var loading by remember(server.id, filePath) { mutableStateOf(true) }
+    var readSucceeded by remember(server.id, filePath) { mutableStateOf(false) }
+    var saving by remember(server.id, filePath) { mutableStateOf(false) }
+    var error by remember(server.id, filePath) { mutableStateOf<String?>(null) }
+    var previewMarkdown by remember(server.id, filePath) { mutableStateOf(false) }
 
     val isMarkdown = filePath.endsWith(".md", ignoreCase = true) || filePath.endsWith(".mdx", ignoreCase = true)
     val dirty = readSucceeded && content != original
@@ -640,66 +650,38 @@ fun CodeEditorPane(
             .background(palette.background)
             .imePadding(),
     ) {
-        // Compact editor toolbar
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(palette.card)
-                .padding(horizontal = 12.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Text(
-                text = filePath.substringAfterLast('/'),
-                style = typo.labelLarge.copy(fontFamily = MonoFamily),
-                color = palette.foreground,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
-            if (isMarkdown && readSucceeded) {
+        val parentPath = filePath.substringBeforeLast('/', missingDelimiterValue = "")
+        if (parentPath.isNotBlank()) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(TroupeIcons.Folder, contentDescription = null, tint = palette.mutedForeground, modifier = Modifier.size(16.dp))
                 Text(
-                    text = stringResource(if (previewMarkdown) R.string.editor_source else R.string.editor_preview),
-                    style = typo.labelMedium,
-                    color = palette.brandText,
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .background(palette.secondarySurface)
-                        .clickable { previewMarkdown = !previewMarkdown }
-                        .padding(horizontal = 10.dp, vertical = 6.dp),
-                )
-            }
-            if (dirty && !viewOnly && readSucceeded) {
-                TroupeButton(
-                    text = stringResource(R.string.servers_save),
-                    loading = saving,
-                    minHeight = 34.dp,
-                    onClick = {
-                        val savedContent = content
-                        saving = true
-                        error = null
-                        scope.launch {
-                            val token = tokenProvider()
-                            when (val res = filesApi.write(server.address, token, filePath, savedContent)) {
-                                is ApiResult.Ok -> {
-                                    original = savedContent
-                                    saving = false
-                                }
-                                is ApiResult.ServerError -> {
-                                    error = res.message
-                                    saving = false
-                                }
-                                else -> {
-                                    error = "Save failed."
-                                    saving = false
-                                }
-                            }
-                        }
-                    },
+                    parentPath,
+                    style = typo.bodySmall.copy(fontFamily = MonoFamily),
+                    color = palette.mutedForeground,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }
-        HorizontalDivider(color = palette.hairline, thickness = 0.5.dp)
+        if (isMarkdown && readSucceeded) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                listOf(false to R.string.editor_source, true to R.string.editor_preview).forEach { (preview, label) ->
+                    TroupeButton(
+                        text = stringResource(label),
+                        variant = if (preview == previewMarkdown) TroupeButtonVariant.Secondary else TroupeButtonVariant.Ghost,
+                        onClick = { previewMarkdown = preview },
+                        modifier = Modifier.weight(1f).semantics { selected = preview == previewMarkdown },
+                    )
+                }
+            }
+        }
 
         if (error != null) {
             Text(
@@ -729,28 +711,63 @@ fun CodeEditorPane(
             ) {
                 // The field is at least as large as the pane, so a tap anywhere below or beside a
                 // short file still focuses it.
-                val fieldMinWidth = maxWidth - 24.dp
-                val fieldMinHeight = maxHeight - 24.dp
-                Box(
+                val fieldMinWidth = (maxWidth - 68.dp).coerceAtLeast(0.dp)
+                val fieldMinHeight = (maxHeight - 24.dp).coerceAtLeast(0.dp)
+                val editorStyle = typo.bodySmall.copy(
+                    fontFamily = MonoFamily,
+                    color = palette.foreground,
+                    lineHeight = 19.sp,
+                )
+                val lineCount = remember(content) { content.count { it == '\n' } + 1 }
+                val lineNumbers = remember(lineCount) { (1..lineCount).joinToString("\n") }
+                Row(
                     modifier = Modifier
                         .fillMaxSize()
                         .verticalScroll(rememberScrollState())
                         .horizontalScroll(rememberScrollState())
                         .padding(12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                BasicTextField(
-                    value = content,
-                    onValueChange = { if (!viewOnly) content = it },
-                    readOnly = viewOnly,
-                    textStyle = typo.bodySmall.copy(
-                        fontFamily = MonoFamily,
-                        color = palette.foreground,
-                        lineHeight = 19.sp,
-                    ),
-                    cursorBrush = SolidColor(palette.brand),
-                    modifier = Modifier.widthIn(min = fieldMinWidth).heightIn(min = fieldMinHeight),
-                )
+                    Text(
+                        text = lineNumbers,
+                        style = editorStyle,
+                        color = palette.mutedForeground,
+                        modifier = Modifier.widthIn(min = 32.dp).clearAndSetSemantics {},
+                    )
+                    BasicTextField(
+                        value = content,
+                        onValueChange = { if (!viewOnly) content = it },
+                        readOnly = viewOnly,
+                        textStyle = editorStyle,
+                        cursorBrush = SolidColor(palette.brand),
+                        modifier = Modifier.widthIn(min = fieldMinWidth).heightIn(min = fieldMinHeight),
+                    )
                 }
+            }
+        }
+        if (!viewOnly && readSucceeded) {
+            WorkspaceActionDock {
+                TroupeButton(
+                    text = stringResource(R.string.servers_save),
+                    icon = TroupeIcons.Check,
+                    enabled = dirty,
+                    loading = saving,
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = {
+                        val savedContent = content
+                        saving = true
+                        error = null
+                        scope.launch {
+                            val token = tokenProvider()
+                            when (val res = filesApi.write(server.address, token, filePath, savedContent)) {
+                                is ApiResult.Ok -> original = savedContent
+                                is ApiResult.ServerError -> error = res.message
+                                else -> error = "Save failed."
+                            }
+                            saving = false
+                        }
+                    },
+                )
             }
         }
     }

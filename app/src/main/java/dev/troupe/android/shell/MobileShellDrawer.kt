@@ -1,31 +1,31 @@
 package dev.troupe.android.shell
 
-import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.Surface
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -36,40 +36,40 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.addPathNodes
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.troupe.android.R
 import dev.troupe.android.attention.chatName
 import dev.troupe.android.chat.protocol.SessionSummary
-import dev.troupe.android.core.theme.TroupeColors
 import dev.troupe.android.core.theme.TroupeTheme
-import dev.troupe.android.core.ui.CountBadge
 import dev.troupe.android.core.ui.FadeEndText
 import dev.troupe.android.core.ui.SheetSearchField
-import dev.troupe.android.core.ui.StatusDot
 import dev.troupe.android.core.ui.TroupeButton
 import dev.troupe.android.core.ui.TroupeIconButton
 import dev.troupe.android.core.ui.TroupeIcons
-import dev.troupe.android.core.ui.TroupeSpinner
+import dev.troupe.android.core.ui.TroupeMobileSheet
 import dev.troupe.android.workspace.MobileSection
 import dev.troupe.android.workspace.SessionLiveState
 import dev.troupe.android.workspace.WorkspaceShellState
 import dev.troupe.android.workspace.WorkspaceTab
 import kotlinx.coroutines.delay
 
-/**
- * 1:1 port of Troupe's `MobileShellDrawer.tsx`:
- * - Top bar: Project switcher button (colored dot + name + worktree/branch subtitle + `▾`) + `✕` close.
- * - 4 equal pill section tabs: Chats (with attention `CountBadge`) | Terminals | Editors | GitHub.
- * - Search bar (`44dp`, `16sp`).
- * - Single scrolling section list.
- * - Pinned footer: Settings, Snapshots, Git History, Automations + section primary pill
- *   (`New chat` / `New terminal` / `Browse files`).
- */
-@OptIn(ExperimentalFoundationApi::class)
+private val DrawerRowShape = RoundedCornerShape(10.dp)
+private val DrawerListPadding = PaddingValues(top = 9.dp, bottom = 8.dp)
+private val DrawerListGap = Arrangement.spacedBy(2.dp)
+
 @Composable
 fun MobileShellDrawer(
     state: WorkspaceShellState,
@@ -106,53 +106,35 @@ fun MobileShellDrawer(
     val activeProject = state.activeProject
     val activeTab = state.workspace.activeTab
     val activeSessionId = (activeTab as? WorkspaceTab.AgentChat)?.sessionId
-    val attentionCount = state.otherAttentionCount()
-
-    Surface(
-        modifier = Modifier.fillMaxSize(),
-        color = palette.background,
-        contentColor = palette.foreground,
+    TroupeMobileSheet(
+        title = stringResource(R.string.workspace_switcher_title),
+        onDismiss = onDismiss,
+        scrollable = false,
+        heightFraction = 0.88f,
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .statusBarsPadding()
-                .navigationBarsPadding(),
-        ) {
-            // Top bar: Project switcher row + Close button
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = 8.dp, end = 6.dp, top = 4.dp, bottom = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
+        Column(Modifier.fillMaxSize()) {
                 Row(
                     modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = 44.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .clickable {
+                        .fillMaxWidth()
+                        .heightIn(min = 60.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(palette.elevated)
+                        .border(1.dp, palette.hairline, RoundedCornerShape(12.dp))
+                        .clickable(role = Role.Button) {
                             onDismiss()
                             onOpenProjects()
                         }
-                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    // Troupe's project icon: the name's initial on the Project colour.
                     Box(
                         modifier = Modifier
-                            .size(22.dp)
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(TroupeColors.project(activeProject?.color)),
+                            .size(36.dp)
+                            .background(palette.brand.copy(alpha = 0.16f), RoundedCornerShape(9.dp)),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Text(
-                            text = activeProject?.name?.firstOrNull()?.uppercase().orEmpty(),
-                            style = typo.labelMedium,
-                            color = androidx.compose.ui.graphics.Color.White,
-                        )
+                        Icon(TroupeIcons.Folder, contentDescription = null, tint = palette.brandText, modifier = Modifier.size(18.dp))
                     }
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
@@ -162,12 +144,16 @@ fun MobileShellDrawer(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
-                        val detail = state.activeServer?.name ?: ""
-                        if (detail.isNotEmpty()) {
+                        val server = state.activeServer
+                        if (server != null) {
                             Text(
-                                text = detail,
+                                text = listOfNotNull(
+                                    server.name,
+                                    state.activeWorktreePath?.takeUnless { it == activeProject?.path }
+                                        ?.trimEnd('/', '\\')?.substringAfterLast('/')?.substringAfterLast('\\'),
+                                ).joinToString(" / "),
                                 style = typo.bodySmall,
-                                color = palette.mutedForeground,
+                                color = palette.muted,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
@@ -176,25 +162,16 @@ fun MobileShellDrawer(
                     Icon(
                         imageVector = TroupeIcons.ChevronDown,
                         contentDescription = null,
-                        tint = palette.mutedForeground,
+                        tint = palette.muted,
                         modifier = Modifier.size(16.dp),
                     )
                 }
 
-                TroupeIconButton(
-                    icon = TroupeIcons.Close,
-                    contentDescription = stringResource(R.string.shell_close_menu),
-                    onClick = onDismiss,
-                )
-            }
-
-            // 4-tab pill segmented control: Chats | Terminals | Editors | GitHub
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 4.dp)
-                    .clip(CircleShape)
-                    .background(palette.secondarySurface)
+                    .padding(top = 12.dp)
+                    .background(palette.background, RoundedCornerShape(12.dp))
                     .padding(4.dp),
                 horizontalArrangement = Arrangement.spacedBy(2.dp),
             ) {
@@ -202,55 +179,46 @@ fun MobileShellDrawer(
                     icon = TroupeIcons.MessageSquare,
                     contentDescription = stringResource(R.string.project_tab_chats),
                     selected = section == MobileSection.Chats,
-                    badge = if (attentionCount > 0) attentionCount else 0,
                     onClick = { section = MobileSection.Chats },
-                    modifier = Modifier.weight(1f),
                 )
                 DrawerSectionTab(
                     icon = TroupeIcons.Terminal,
                     contentDescription = stringResource(R.string.project_tab_terminals),
                     selected = section == MobileSection.Terminals,
-                    badge = 0,
                     onClick = { section = MobileSection.Terminals },
-                    modifier = Modifier.weight(1f),
                 )
                 DrawerSectionTab(
                     icon = TroupeIcons.FileCode,
                     contentDescription = stringResource(R.string.shell_section_editors),
                     selected = section == MobileSection.Editors,
-                    badge = 0,
                     onClick = { section = MobileSection.Editors },
-                    modifier = Modifier.weight(1f),
                 )
                 DrawerSectionTab(
                     icon = TroupeIcons.Github,
                     contentDescription = stringResource(R.string.shell_section_github),
                     selected = section == MobileSection.Github,
-                    badge = 0,
                     onClick = { section = MobileSection.Github },
-                    modifier = Modifier.weight(1f),
                 )
             }
 
             // Search box: Troupe has one for Chats only.
             if (section == MobileSection.Chats) {
-                Box(modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) {
-                    SheetSearchField(
-                        value = query,
-                        onValueChange = { query = it },
-                        placeholder = when (section) {
-                            MobileSection.Chats -> stringResource(R.string.shell_search_chats)
-                            MobileSection.Terminals -> stringResource(R.string.shell_search_terminals)
-                            MobileSection.Editors -> stringResource(R.string.shell_search_editors)
-                            MobileSection.Github -> ""
-                        },
-                    )
-                }
+                SheetSearchField(
+                    value = query,
+                    onValueChange = { query = it },
+                    placeholder = stringResource(R.string.shell_search_chats),
+                    modifier = Modifier.padding(top = 10.dp),
+                    shape = RoundedCornerShape(12.dp),
+                )
             }
 
-            // Main scrollable section list
-            Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                when (section) {
+            AnimatedContent(
+                targetState = section,
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                transitionSpec = { fadeIn(tween(160)) togetherWith fadeOut(tween(100)) },
+                label = "workspace-section",
+            ) { visibleSection ->
+                when (visibleSection) {
                     MobileSection.Chats -> {
                         val resources = LocalResources.current
                         val untitledLabel = stringResource(R.string.chats_untitled)
@@ -266,12 +234,21 @@ fun MobileShellDrawer(
                                     item.projectName.orEmpty().contains(query, ignoreCase = true)
                             }
                         }
+                        val activeSession = state.sessions.firstOrNull { it.sessionId == activeSessionId }
+                            ?: (activeTab as? WorkspaceTab.AgentChat)?.let {
+                                SessionSummary(sessionId = it.sessionId, projectId = activeProject?.id, title = it.title)
+                            }
                         val projectSessions = state.sessions.filter { s ->
                             val displayedTitle = s.title?.takeIf { it.isNotBlank() } ?: untitledLabel
-                            (s.isQuick || activeProject == null || s.projectId == activeProject.id || s.projectId == null) &&
+                            s.sessionId != activeSessionId &&
+                                (s.isQuick || activeProject == null || s.projectId == activeProject.id || s.projectId == null) &&
                                 (query.isBlank() || displayedTitle.contains(query, ignoreCase = true))
                         }
-                        val nothingToList = filteredAttention.isEmpty() && projectSessions.isEmpty()
+                        val current = activeSession?.takeIf { session ->
+                            filteredAttention.none { it.sessionId == session.sessionId } &&
+                                (query.isBlank() || (session.title ?: untitledLabel).contains(query, ignoreCase = true))
+                        }
+                        val nothingToList = filteredAttention.isEmpty() && current == null && projectSessions.isEmpty()
                         if (nothingToList && query.isNotBlank()) {
                             DrawerEmptyState(text = stringResource(R.string.recents_no_match))
                         } else {
@@ -283,7 +260,7 @@ fun MobileShellDrawer(
                                     now = System.currentTimeMillis()
                                 }
                             }
-                            val groups = groupRecents(projectSessions, now)
+                            val (quick, recent) = projectSessions.sortedByDescending { it.recentsAt }.partition { it.isQuick }
                             val newQuickChat: (() -> Unit)? = if (state.viewOnly) {
                                 null
                             } else {
@@ -294,19 +271,16 @@ fun MobileShellDrawer(
                             }
                             LazyColumn(
                                 modifier = Modifier.fillMaxSize(),
-                                verticalArrangement = Arrangement.spacedBy(2.dp),
-                                contentPadding = androidx.compose.foundation.layout.PaddingValues(
-                                    horizontal = 10.dp,
-                                    vertical = 6.dp,
-                                ),
+                                verticalArrangement = DrawerListGap,
+                                contentPadding = DrawerListPadding,
                             ) {
                                 if (nothingToList) {
                                     item(key = "empty") {
                                         Text(
                                             text = stringResource(R.string.shell_empty_chats),
                                             style = typo.bodyMedium,
-                                            color = palette.mutedForeground,
-                                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 20.dp),
+                                            color = palette.muted,
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 20.dp),
                                         )
                                     }
                                 }
@@ -318,49 +292,42 @@ fun MobileShellDrawer(
                                                 onDismiss()
                                                 onOpenChat(item.sessionId, item.sessionTitle, item.projectId)
                                             },
-                                            modifier = Modifier
-                                                .padding(bottom = 8.dp)
-                                                .clip(RoundedCornerShape(12.dp))
-                                                .border(0.5.dp, palette.warning.copy(alpha = 0.35f), RoundedCornerShape(12.dp)),
                                         )
                                     }
                                 }
-                                groups.forEach { (group, sessions) ->
-                                    item(key = "group_$group") {
-                                        RecentsHeader(
-                                            title = stringResource(
-                                                when (group) {
-                                                    RecentsGroup.Today -> R.string.recents_today
-                                                    RecentsGroup.Yesterday -> R.string.recents_yesterday
-                                                    RecentsGroup.Earlier -> R.string.recents_earlier
-                                                    RecentsGroup.Quick -> R.string.recents_quick
-                                                },
-                                            ),
-                                            onAdd = newQuickChat.takeIf { group == RecentsGroup.Quick },
+                                if (current != null) {
+                                    item(key = "group_current") {
+                                        RecentsHeader(title = stringResource(R.string.workspace_current_session), onAdd = null)
+                                    }
+                                    item(key = current.sessionId) {
+                                        ChatRecentsRow(
+                                            session = current,
+                                            time = recentsTime(current.recentsAt, now),
+                                            isActive = true,
+                                            liveState = state.liveState(current),
+                                            agentName = state.agentName(current),
+                                            onClick = onDismiss,
                                         )
                                     }
-                                    items(sessions, key = { it.sessionId }) { session ->
-                                    ChatRecentsRow(
-                                        session = session,
-                                        time = recentsTime(session.recentsAt, now),
-                                        isActive = session.sessionId == activeSessionId,
-                                        liveState = state.sessionStates[session.sessionId]
-                                            ?: when {
-                                                state.attentionItems.any { it.sessionId == session.sessionId } -> SessionLiveState.NeedsYou
-                                                session.turnActive == true -> SessionLiveState.Running
-                                                session.status == "error" -> SessionLiveState.Error
-                                                else -> SessionLiveState.Idle
-                                            },
-                                        onClick = {
-                                            onDismiss()
-                                            onOpenChat(session.sessionId, session.title, session.projectId)
-                                        },
-                                    )
+                                }
+                                if (recent.isNotEmpty()) item(key = "group_recent") {
+                                    RecentsHeader(title = stringResource(R.string.workspace_recent_sessions), onAdd = null)
+                                }
+                                items(recent, key = { it.sessionId }) { session ->
+                                    ChatRecentsRow(session, recentsTime(session.recentsAt, now), false, state.liveState(session), state.agentName(session)) {
+                                        onDismiss()
+                                        onOpenChat(session.sessionId, session.title, session.projectId)
                                     }
                                 }
-                                if (query.isBlank() && groups.none { it.first == RecentsGroup.Quick }) {
-                                    item(key = "group_quick_empty") {
+                                if (quick.isNotEmpty() || query.isBlank()) {
+                                    item(key = "group_quick") {
                                         RecentsHeader(title = stringResource(R.string.recents_quick), onAdd = newQuickChat)
+                                    }
+                                }
+                                items(quick, key = { it.sessionId }) { session ->
+                                    ChatRecentsRow(session, recentsTime(session.recentsAt, now), false, state.liveState(session), state.agentName(session)) {
+                                        onDismiss()
+                                        onOpenChat(session.sessionId, session.title, session.projectId)
                                     }
                                 }
                             }
@@ -383,37 +350,27 @@ fun MobileShellDrawer(
                         } else {
                             LazyColumn(
                                 modifier = Modifier.fillMaxSize(),
-                                verticalArrangement = Arrangement.spacedBy(2.dp),
-                                contentPadding = androidx.compose.foundation.layout.PaddingValues(
-                                    horizontal = 10.dp,
-                                    vertical = 6.dp,
-                                ),
+                                verticalArrangement = DrawerListGap,
+                                contentPadding = DrawerListPadding,
                             ) {
                                 items(terminals, key = { it.id }) { terminal ->
                                     val label = state.terminalNames[terminal.id] ?: terminal.shell.substringAfterLast('/')
                                     val isCurrent = (activeTab as? WorkspaceTab.Terminal)?.terminalId == terminal.id
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .heightIn(min = 48.dp)
-                                            .clip(CircleShape)
-                                            .background(if (isCurrent) palette.secondarySurface else androidx.compose.ui.graphics.Color.Transparent)
-                                            .clickable {
-                                                onDismiss()
-                                                onOpenTerminal(terminal.id, label)
-                                            }
-                                            .padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    DrawerRowCard(
+                                        active = isCurrent,
+                                        onClick = {
+                                            onDismiss()
+                                            onOpenTerminal(terminal.id, label)
+                                        },
                                     ) {
                                         Icon(
                                             imageVector = TroupeIcons.Terminal,
                                             contentDescription = null,
-                                            tint = palette.mutedForeground,
+                                            tint = palette.muted,
                                             modifier = Modifier.size(16.dp),
                                         )
                                         Column(modifier = Modifier.weight(1f)) {
-                                            FadeEndText(text = label, style = typo.bodyLarge, color = palette.foreground)
+                                            FadeEndText(text = label, style = typo.bodyMedium, color = palette.foreground)
                                             FadeEndText(
                                                 text = if (terminal.hasLiveAttachment) {
                                                     "${terminal.cwd} · ${stringResource(R.string.terminals_open_elsewhere)}"
@@ -421,7 +378,7 @@ fun MobileShellDrawer(
                                                     terminal.cwd
                                                 },
                                                 style = typo.bodySmall,
-                                                color = palette.mutedForeground,
+                                                color = palette.muted,
                                             )
                                         }
                                         if (!state.viewOnly) {
@@ -431,7 +388,7 @@ fun MobileShellDrawer(
                                                 contentDescription = stringResource(R.string.terminals_kill),
                                                 onClick = { confirmKill = true },
                                                 iconSize = 16.dp,
-                                                contentColor = palette.mutedForeground,
+                                                contentColor = palette.muted,
                                             )
                                             if (confirmKill) {
                                                 androidx.compose.material3.AlertDialog(
@@ -474,45 +431,35 @@ fun MobileShellDrawer(
                         } else {
                             LazyColumn(
                                 modifier = Modifier.fillMaxSize(),
-                                verticalArrangement = Arrangement.spacedBy(2.dp),
-                                contentPadding = androidx.compose.foundation.layout.PaddingValues(
-                                    horizontal = 10.dp,
-                                    vertical = 6.dp,
-                                ),
+                                verticalArrangement = DrawerListGap,
+                                contentPadding = DrawerListPadding,
                             ) {
                                 items(editors, key = { it.id }) { tab ->
                                     val isCurrent = activeTab?.id == tab.id
                                     val fileName = tab.filePath.substringAfterLast('/')
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .heightIn(min = 48.dp)
-                                            .clip(CircleShape)
-                                            .background(if (isCurrent) palette.secondarySurface else androidx.compose.ui.graphics.Color.Transparent)
-                                            .clickable {
-                                                onDismiss()
-                                                onOpenEditor(tab.filePath)
-                                            }
-                                            .padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    DrawerRowCard(
+                                        active = isCurrent,
+                                        onClick = {
+                                            onDismiss()
+                                            onOpenEditor(tab.filePath)
+                                        },
                                     ) {
                                         Icon(
                                             imageVector = TroupeIcons.FileCode,
                                             contentDescription = null,
-                                            tint = palette.mutedForeground,
+                                            tint = palette.muted,
                                             modifier = Modifier.size(16.dp),
                                         )
                                         Column(modifier = Modifier.weight(1f)) {
-                                            FadeEndText(text = fileName, style = typo.bodyLarge, color = palette.foreground)
-                                            FadeEndText(text = tab.filePath, style = typo.bodySmall, color = palette.mutedForeground)
+                                            FadeEndText(text = fileName, style = typo.bodyMedium, color = palette.foreground)
+                                            FadeEndText(text = tab.filePath, style = typo.bodySmall, color = palette.muted)
                                         }
                                         TroupeIconButton(
                                             icon = TroupeIcons.Close,
                                             contentDescription = stringResource(R.string.shell_close_tab),
                                             onClick = { onCloseEditor(tab.id) },
                                             iconSize = 16.dp,
-                                            contentColor = palette.mutedForeground,
+                                            contentColor = palette.muted,
                                         )
                                     }
                                 }
@@ -526,53 +473,14 @@ fun MobileShellDrawer(
                 }
             }
 
-            // Pinned Drawer Footer: 4 utility icon buttons + section primary CTA pill
-            HorizontalDivider(color = palette.hairline, thickness = 0.5.dp)
-            Row(
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 8.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    .padding(top = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(5.dp),
             ) {
-                TroupeIconButton(
-                    icon = TroupeIcons.Settings,
-                    contentDescription = stringResource(R.string.settings_title),
-                    onClick = {
-                        onDismiss()
-                        onOpenSettings()
-                    },
-                )
-                TroupeIconButton(
-                    icon = TroupeIcons.Camera,
-                    contentDescription = stringResource(R.string.shell_snapshots),
-                    onClick = {
-                        onDismiss()
-                        onOpenSnapshots()
-                    },
-                    enabled = activeProject != null,
-                )
-                TroupeIconButton(
-                    icon = TroupeIcons.History,
-                    contentDescription = stringResource(R.string.shell_git_history),
-                    onClick = {
-                        onDismiss()
-                        onOpenGitHistory()
-                    },
-                    enabled = activeProject?.path != null,
-                )
-                TroupeIconButton(
-                    icon = TroupeIcons.CalendarClock,
-                    contentDescription = stringResource(R.string.shell_automations),
-                    onClick = {
-                        onDismiss()
-                        onOpenAutomations()
-                    },
-                    enabled = activeProject != null,
-                )
-
-                Spacer(modifier = Modifier.weight(1f))
-
+                HorizontalDivider(color = palette.hairline)
+                val primaryModifier = Modifier.fillMaxWidth()
                 when (section) {
                     MobileSection.Chats -> TroupeButton(
                         text = stringResource(R.string.shell_new_chat),
@@ -582,7 +490,9 @@ fun MobileShellDrawer(
                             onNewChat()
                         },
                         enabled = !state.viewOnly,
-                        shape = CircleShape,
+                        minHeight = 48.dp,
+                        modifier = primaryModifier,
+                        shape = RoundedCornerShape(12.dp),
                     )
                     MobileSection.Terminals -> TroupeButton(
                         text = stringResource(R.string.terminals_new),
@@ -592,7 +502,9 @@ fun MobileShellDrawer(
                             onNewTerminal()
                         },
                         enabled = activeProject != null && !state.viewOnly,
-                        shape = CircleShape,
+                        minHeight = 48.dp,
+                        modifier = primaryModifier,
+                        shape = RoundedCornerShape(12.dp),
                     )
                     MobileSection.Editors -> TroupeButton(
                         text = stringResource(R.string.shell_browse_files),
@@ -602,9 +514,51 @@ fun MobileShellDrawer(
                             onOpenFiles()
                         },
                         enabled = activeProject?.path != null,
-                        shape = CircleShape,
+                        minHeight = 48.dp,
+                        modifier = primaryModifier,
+                        shape = RoundedCornerShape(12.dp),
                     )
                     MobileSection.Github -> Unit
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    DrawerShortcut(
+                        icon = TroupeIcons.Settings,
+                        label = stringResource(R.string.shell_footer_settings),
+                        onClick = {
+                            onDismiss()
+                            onOpenSettings()
+                        },
+                    )
+                    DrawerShortcut(
+                        icon = TroupeIcons.Camera,
+                        label = stringResource(R.string.shell_footer_snapshots),
+                        onClick = {
+                            onDismiss()
+                            onOpenSnapshots()
+                        },
+                        enabled = activeProject != null,
+                    )
+                    DrawerShortcut(
+                        icon = TroupeIcons.History,
+                        label = stringResource(R.string.shell_git_history),
+                        onClick = {
+                            onDismiss()
+                            onOpenGitHistory()
+                        },
+                        enabled = activeProject?.path != null,
+                    )
+                    DrawerShortcut(
+                        icon = ZapIcon,
+                        label = stringResource(R.string.shell_automations),
+                        onClick = {
+                            onDismiss()
+                            onOpenAutomations()
+                        },
+                        enabled = activeProject != null,
+                    )
                 }
             }
         }
@@ -612,38 +566,50 @@ fun MobileShellDrawer(
 }
 
 @Composable
-private fun DrawerSectionTab(
+private fun RowScope.DrawerSectionTab(
     icon: ImageVector,
     contentDescription: String,
     selected: Boolean,
-    badge: Int,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier,
 ) {
     val palette = TroupeTheme.palette
-    Box(
-        modifier = modifier
-            .height(44.dp)
-            .clip(CircleShape)
-            .background(if (selected) palette.background else androidx.compose.ui.graphics.Color.Transparent)
-            .clickable(onClick = onClick),
-        contentAlignment = Alignment.Center,
+    val background by animateColorAsState(if (selected) palette.elevated else Color.Transparent, tween(160), label = "workspace-selected")
+    Column(
+        modifier = Modifier
+            .weight(1f)
+            .heightIn(min = 48.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .background(background)
+            .clickable(role = Role.Tab, onClick = onClick)
+            .semantics { this.selected = selected },
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = contentDescription,
-                tint = if (selected) palette.foreground else palette.mutedForeground,
-                modifier = Modifier.size(18.dp),
-            )
-            if (badge > 0) {
-                CountBadge(count = badge, tone = palette.warning)
-            }
-        }
+        val tint = if (selected) palette.brandText else palette.muted
+        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(16.dp))
+        Text(contentDescription, color = tint, style = TroupeTheme.typography.labelMedium, maxLines = 1)
     }
+}
+
+@Composable
+private fun DrawerRowCard(
+    active: Boolean,
+    onClick: () -> Unit,
+    content: @Composable RowScope.() -> Unit,
+) {
+    val palette = TroupeTheme.palette
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 50.dp)
+            .clip(DrawerRowShape)
+            .background(if (active) palette.brand.copy(alpha = 0.14f) else palette.elevated)
+            .clickable(onClick = onClick)
+            .padding(start = 14.dp, end = 4.dp, top = 3.dp, bottom = 3.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        content = content,
+    )
 }
 
 @Composable
@@ -652,67 +618,125 @@ private fun ChatRecentsRow(
     time: RecentsTime?,
     isActive: Boolean,
     liveState: SessionLiveState,
+    agentName: String?,
     onClick: () -> Unit,
 ) {
     val palette = TroupeTheme.palette
     val typo = TroupeTheme.typography
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 44.dp)
-            .clip(CircleShape)
-            .background(if (isActive) palette.secondarySurface else androidx.compose.ui.graphics.Color.Transparent)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        FadeEndText(
-            text = session.title?.takeIf { it.isNotBlank() } ?: stringResource(R.string.chats_untitled),
-            style = typo.bodyLarge,
-            color = palette.foreground,
-            modifier = Modifier.weight(1f),
-        )
-        when (liveState) {
-            SessionLiveState.Running -> TroupeSpinner(size = 14.dp, color = palette.brandText)
-            SessionLiveState.NeedsYou -> StatusDot(color = palette.warning)
-            SessionLiveState.Error -> StatusDot(color = palette.error)
-            SessionLiveState.Idle -> Unit
-        }
-        if (time != null) {
+    val (status, tint) = when (liveState) {
+        SessionLiveState.Running -> R.string.workspace_session_running to palette.success
+        SessionLiveState.NeedsYou -> R.string.workspace_needs_attention to palette.warning
+        SessionLiveState.Error -> R.string.workspace_session_stopped to palette.error
+        SessionLiveState.Idle -> if (session.status == "closed") R.string.workspace_session_stopped to palette.muted
+        else if (isActive || session.status == "active") R.string.workspace_session_open to palette.brandText
+        else null to palette.muted
+    }
+    val timestamp = when (time) {
+        is RecentsTime.Clock -> time.time
+        is RecentsTime.Yesterday -> stringResource(R.string.recents_yesterday_at, time.time)
+        is RecentsTime.Date -> time.date
+        null -> null
+    }
+    val identity = listOfNotNull(agentName, timestamp).joinToString(" / ")
+    Column {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .then(if (isActive) Modifier.clip(DrawerRowShape).background(palette.brand.copy(alpha = 0.12f)) else Modifier)
+                .clickable(role = Role.Button, onClick = onClick)
+                .semantics { this.selected = isActive }
+                .padding(horizontal = 2.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(9.dp),
+        ) {
+            Icon(TroupeIcons.MessageSquare, contentDescription = null, tint = palette.muted, modifier = Modifier.size(16.dp))
+            Column(Modifier.weight(1f)) {
+                FadeEndText(session.title?.takeIf { it.isNotBlank() } ?: stringResource(R.string.chats_untitled),
+                    style = typo.bodyMedium, color = palette.foreground)
+                if (identity.isNotEmpty()) {
+                    FadeEndText(identity, style = typo.bodySmall, color = palette.muted)
+                }
+            }
+            if (status != null) {
             Text(
-                text = when (time) {
-                    is RecentsTime.Clock -> time.time
-                    is RecentsTime.Yesterday -> stringResource(R.string.recents_yesterday_at, time.time)
-                    is RecentsTime.Date -> time.date
-                },
-                style = typo.bodySmall.copy(fontFeatureSettings = "tnum"),
-                color = palette.mutedForeground,
+                text = stringResource(status),
+                style = typo.bodySmall,
+                color = tint,
                 maxLines = 1,
             )
+            }
         }
+        if (!isActive) HorizontalDivider(color = palette.hairline)
     }
 }
 
-/** A group heading of the chat list; "Quick chats" carries the button that starts one. */
+private fun WorkspaceShellState.liveState(session: SessionSummary): SessionLiveState =
+    sessionStates[session.sessionId] ?: when {
+        attentionItems.any { it.sessionId == session.sessionId } -> SessionLiveState.NeedsYou
+        session.turnActive == true -> SessionLiveState.Running
+        session.status == "error" -> SessionLiveState.Error
+        else -> SessionLiveState.Idle
+    }
+
+private fun WorkspaceShellState.agentName(session: SessionSummary): String? {
+    val namespace = session.stableAgentNamespace ?: return null
+    return agentSetup.launchable.firstOrNull { "config:${it.configId}" == namespace || it.templateId == namespace }?.name
+}
+
+/** A group label of the chat list (TODAY, QUICK CHATS…); "Quick chats" carries the button that starts one. */
 @Composable
 private fun RecentsHeader(title: String, onAdd: (() -> Unit)?) {
     val palette = TroupeTheme.palette
-    val typo = TroupeTheme.typography
     Row(
-        modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp).padding(start = 16.dp, end = 4.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = if (onAdd != null) 44.dp else 0.dp)
+            .padding(top = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(text = title, style = typo.labelLarge, color = palette.mutedForeground, modifier = Modifier.weight(1f))
+        Text(title, style = TroupeTheme.typography.labelLarge, color = palette.muted, modifier = Modifier.weight(1f))
         if (onAdd != null) {
             TroupeIconButton(
                 icon = TroupeIcons.Plus,
                 contentDescription = stringResource(R.string.recents_new_quick),
                 onClick = onAdd,
-                iconSize = 18.dp,
-                contentColor = palette.mutedForeground,
+                iconSize = 16.dp,
+                contentColor = palette.muted,
             )
         }
+    }
+}
+
+/** A footer shortcut: 18dp icon over a 12sp Medium label, one quarter of the row, 56dp tall. */
+@Composable
+private fun RowScope.DrawerShortcut(
+    icon: ImageVector,
+    label: String,
+    onClick: () -> Unit,
+    enabled: Boolean = true,
+) {
+    val palette = TroupeTheme.palette
+    val typo = TroupeTheme.typography
+    val tint = if (enabled) palette.secondary else palette.disabledForeground
+    Column(
+        modifier = Modifier
+            .weight(1f)
+            .heightIn(min = 48.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .padding(vertical = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
+    ) {
+        Icon(imageVector = icon, contentDescription = null, tint = tint, modifier = Modifier.size(18.dp))
+        Text(
+            text = label,
+            style = typo.bodySmall,
+            color = tint,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 
@@ -727,7 +751,24 @@ private fun DrawerEmptyState(text: String) {
         Text(
             text = text,
             style = typo.bodyMedium,
-            color = palette.mutedForeground,
+            color = palette.muted,
         )
     }
+}
+
+/** Lucide `zap` (24×24, stroke 2, round caps): the Automations shortcut. */
+private val ZapIcon: ImageVector by lazy {
+    ImageVector.Builder(name = "Zap", defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 24f, viewportHeight = 24f).apply {
+        addPath(
+            pathData = addPathNodes(
+                "M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 " +
+                    ".78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z",
+            ),
+            fill = null,
+            stroke = SolidColor(Color.White),
+            strokeLineWidth = 2f,
+            strokeLineCap = StrokeCap.Round,
+            strokeLineJoin = StrokeJoin.Round,
+        )
+    }.build()
 }

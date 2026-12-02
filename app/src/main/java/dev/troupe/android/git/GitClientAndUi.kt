@@ -2,24 +2,19 @@ package dev.troupe.android.git
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
@@ -48,11 +43,13 @@ import dev.troupe.android.core.theme.TroupeTheme
 import dev.troupe.android.core.ui.SheetGroup
 import dev.troupe.android.core.ui.SheetRow
 import dev.troupe.android.core.ui.SheetRowDivider
+import dev.troupe.android.core.ui.SheetSearchField
 import dev.troupe.android.core.ui.TroupeButton
 import dev.troupe.android.core.ui.TroupeButtonVariant
 import dev.troupe.android.core.ui.TroupeIcons
 import dev.troupe.android.core.ui.TroupeMobileSheet
 import dev.troupe.android.core.ui.TroupeSpinner
+import dev.troupe.android.shell.GlassTextField
 import dev.troupe.android.pairing.ServerAddress
 import dev.troupe.android.servers.PairedServer
 import kotlinx.coroutines.launch
@@ -254,24 +251,28 @@ fun GitChangesSheet(
     gitApi: GitApi,
     tokenProvider: suspend () -> String?,
     onDismiss: () -> Unit,
+    scopeLabel: String? = null,
 ) {
     val palette = TroupeTheme.palette
     val typo = TroupeTheme.typography
     val scope = rememberCoroutineScope()
 
-    var status by remember { mutableStateOf<GitStatusPayload?>(null) }
-    var loading by remember { mutableStateOf(true) }
-    var error by remember { mutableStateOf<String?>(null) }
-    var commitMessage by remember { mutableStateOf("") }
-    var commitDescription by remember { mutableStateOf("") }
-    var busy by remember { mutableStateOf(false) }
+    var status by remember(server.id, cwd) { mutableStateOf<GitStatusPayload?>(null) }
+    var loading by remember(server.id, cwd) { mutableStateOf(true) }
+    var error by remember(server.id, cwd) { mutableStateOf<String?>(null) }
+    var commitMessage by remember(server.id, cwd) { mutableStateOf("") }
+    var commitDescription by remember(server.id, cwd) { mutableStateOf("") }
+    var busy by remember(server.id, cwd) { mutableStateOf(false) }
     /** Path whose discard waits for the user's confirmation: it cannot be undone. */
-    var confirmDiscard by remember { mutableStateOf<String?>(null) }
+    var confirmDiscard by remember(server.id, cwd) { mutableStateOf<String?>(null) }
 
     // Drill-down: viewing a specific file diff or branch list
-    var activeDiff by remember { mutableStateOf<Triple<String, Boolean, String>?>(null) } // path, staged, diffText
-    var showBranches by remember { mutableStateOf(false) }
-    var branches by remember { mutableStateOf<List<GitBranchInfo>>(emptyList()) }
+    var activeDiff by remember(server.id, cwd) { mutableStateOf<Triple<String, Boolean, String>?>(null) } // path, staged, diffText
+    var showBranches by remember(server.id, cwd) { mutableStateOf(false) }
+    var branches by remember(server.id, cwd) { mutableStateOf<List<GitBranchInfo>>(emptyList()) }
+
+    var branchQuery by remember(server.id, cwd) { mutableStateOf("") }
+    var loadingBranches by remember(server.id, cwd) { mutableStateOf(false) }
 
     fun refresh() {
         loading = true
@@ -306,21 +307,64 @@ fun GitChangesSheet(
 
     LaunchedEffect(server.id, cwd) { refresh() }
 
+    val diff = activeDiff
     val sheetTitle = when {
-        activeDiff != null -> activeDiff!!.first.substringAfterLast('/')
+        diff != null -> diff.first.substringAfterLast('/')
         showBranches -> stringResource(R.string.git_branches)
         else -> stringResource(R.string.shell_git_changes)
+    }
+    val st = status
+    val stagedFiles = st?.stagedFiles().orEmpty()
+    val unstagedFiles = st?.unstagedFiles().orEmpty()
+    val ahead = st?.ahead ?: 0
+
+    fun mutate(failure: String, onSuccess: () -> Unit, request: suspend (String?) -> ApiResult<Unit>) {
+        if (busy) return
+        busy = true
+        error = null
+        scope.launch {
+            try {
+                when (val result = request(tokenProvider())) {
+                    is ApiResult.Ok -> onSuccess()
+                    is ApiResult.ServerError -> error = "$failure: ${result.message}"
+                    ApiResult.Unauthorized -> error = "Authentication required. Re-enter your server token."
+                    is ApiResult.Unreachable -> error = "$failure: the server did not answer."
+                }
+            } finally {
+                busy = false
+            }
+        }
+    }
+
+    fun openDiff(file: GitChangedFile, staged: Boolean) {
+        if (busy) return
+        busy = true
+        error = null
+        scope.launch {
+            try {
+                when (val result = gitApi.diff(server.address, tokenProvider(), cwd, file.path, staged)) {
+                    is ApiResult.Ok -> {
+                        confirmDiscard = null
+                        activeDiff = Triple(file.path, staged, result.value)
+                    }
+                    is ApiResult.ServerError -> error = result.message
+                    ApiResult.Unauthorized -> error = "Authentication required. Re-enter your server token."
+                    is ApiResult.Unreachable -> error = "Could not open the diff."
+                }
+            } finally {
+                busy = false
+            }
+        }
     }
 
     TroupeMobileSheet(
         title = sheetTitle,
-        subtitle = status?.branch?.let { b ->
-            val sync = buildString {
-                if ((status?.ahead ?: 0) > 0) append(" ↑${status?.ahead}")
-                if ((status?.behind ?: 0) > 0) append(" ↓${status?.behind}")
-            }
-            "$b$sync"
+        subtitle = when {
+            diff != null -> listOfNotNull(stringResource(R.string.shell_git_changes), st?.branch).joinToString(" / ")
+            else -> scopeLabel ?: st?.branch
         },
+        icon = if (diff != null) TroupeIcons.FileDiff else TroupeIcons.GitBranch,
+        heightFraction = .88f,
         canPop = activeDiff != null || showBranches,
         onPop = {
             activeDiff = null
@@ -328,9 +372,84 @@ fun GitChangesSheet(
             confirmDiscard = null
         },
         onDismiss = onDismiss,
+        footer = if (viewOnly || showBranches) null else ({
+            if (diff != null) {
+                val (path, staged) = diff
+                val returnToChanges = {
+                    confirmDiscard = null
+                    activeDiff = null
+                    refresh()
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (!staged) {
+                        TroupeButton(
+                            text = stringResource(R.string.git_discard),
+                            variant = TroupeButtonVariant.Destructive,
+                            enabled = !busy,
+                            onClick = {
+                                if (confirmDiscard == path) {
+                                    mutate("Could not discard changes", returnToChanges) { token ->
+                                        gitApi.discard(server.address, token, cwd, path)
+                                    }
+                                } else {
+                                    confirmDiscard = path
+                                }
+                            },
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                    TroupeButton(
+                        text = stringResource(if (staged) R.string.git_unstage else R.string.git_stage),
+                        icon = if (staged) null else TroupeIcons.Plus,
+                        enabled = !busy,
+                        onClick = {
+                            mutate("Could not update staging state", returnToChanges) { token ->
+                                if (staged) gitApi.unstage(server.address, token, cwd, path)
+                                else gitApi.stage(server.address, token, cwd, path)
+                            }
+                        },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            } else {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TroupeButton(
+                        text = when {
+                            st == null -> stringResource(R.string.git_push)
+                            !st.hasUpstream -> stringResource(R.string.git_publish)
+                            ahead > 0 -> stringResource(R.string.git_push_count, ahead)
+                            else -> stringResource(R.string.git_up_to_date)
+                        },
+                        variant = TroupeButtonVariant.Secondary,
+                        enabled = !loading && !busy && st?.branch != null && (!st.hasUpstream || ahead > 0),
+                        onClick = {
+                            mutate("Could not push commits", ::refresh) { token ->
+                                gitApi.push(server.address, token, cwd)
+                            }
+                        },
+                        modifier = Modifier.weight(1f),
+                    )
+                    TroupeButton(
+                        text = stringResource(R.string.git_commit_action),
+                        enabled = !loading && !busy && stagedFiles.isNotEmpty() && commitMessage.isNotBlank(),
+                        onClick = {
+                            mutate(
+                                failure = "Failed to commit",
+                                onSuccess = {
+                                    commitMessage = ""
+                                    commitDescription = ""
+                                    refresh()
+                                },
+                            ) { token -> gitApi.commit(server.address, token, cwd, commitMessage.trim(), commitDescription.trim()) }
+                        },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+        }),
     ) {
         Column(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+            modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             if (error != null) {
@@ -338,63 +457,24 @@ fun GitChangesSheet(
             }
 
             when {
-                activeDiff != null -> {
-                    val (path, staged, diffText) = activeDiff!!
-                    if (!viewOnly) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            TroupeButton(
-                                text = stringResource(if (staged) R.string.git_unstage else R.string.git_stage),
-                                variant = TroupeButtonVariant.Secondary,
-                                onClick = {
-                                    scope.launch {
-                                        val token = tokenProvider()
-                                        val res = if (staged) {
-                                            gitApi.unstage(server.address, token, cwd, path)
-                                        } else {
-                                            gitApi.stage(server.address, token, cwd, path)
-                                        }
-                                        when (res) {
-                                            is ApiResult.Ok -> {
-                                                error = null
-                                                activeDiff = null
-                                                refresh()
-                                            }
-                                            is ApiResult.ServerError -> error = res.message
-                                            ApiResult.Unauthorized -> error = "Authentication required. Re-enter your server token."
-                                            else -> error = "Could not update staging state."
-                                        }
-                                    }
-                                },
-                                modifier = Modifier.weight(1f),
-                            )
-                            if (!staged) {
-                                TroupeButton(
-                                    text = stringResource(R.string.git_discard),
-                                    variant = TroupeButtonVariant.Destructive,
-                                    onClick = {
-                                        if (confirmDiscard != path) {
-                                            confirmDiscard = path
-                                            return@TroupeButton
-                                        }
-                                        confirmDiscard = null
-                                        scope.launch {
-                                            val token = tokenProvider()
-                                            when (val res = gitApi.discard(server.address, token, cwd, path)) {
-                                                is ApiResult.Ok -> {
-                                                    error = null
-                                                    activeDiff = null
-                                                    refresh()
-                                                }
-                                                is ApiResult.ServerError -> error = res.message
-                                                ApiResult.Unauthorized -> error = "Authentication required. Re-enter your server token."
-                                                else -> error = "Could not discard changes."
-                                            }
-                                        }
-                                    },
-                                    modifier = Modifier.weight(1f),
-                                )
-                            }
-                        }
+                diff != null -> {
+                    val (path, _, diffText) = diff
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(TroupeIcons.FileDiff, contentDescription = null, tint = palette.mutedForeground, modifier = Modifier.size(16.dp))
+                        Text(path, style = typo.bodySmall.copy(fontFamily = MonoFamily), color = palette.mutedForeground)
+                    }
+                    val lines = remember(diffText) { diffText.lineSequence().toList() }
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text(
+                            "+${lines.count { it.startsWith("+") && !it.startsWith("+++") }}",
+                            color = palette.diffAddedForeground,
+                            style = typo.labelMedium,
+                        )
+                        Text(
+                            "-${lines.count { it.startsWith("-") && !it.startsWith("---") }}",
+                            color = palette.error,
+                            style = typo.labelMedium,
+                        )
                     }
                     if (confirmDiscard == path) {
                         Text(
@@ -407,32 +487,43 @@ fun GitChangesSheet(
                 }
 
                 showBranches -> {
-                    SheetGroup {
-                        branches.forEachIndexed { idx, branch ->
-                            if (idx > 0) SheetRowDivider()
-                            SheetRow(
-                                title = branch.name,
-                                picked = branch.current,
-                                leading = {
-                                    Icon(TroupeIcons.GitBranch, contentDescription = null, tint = palette.mutedForeground, modifier = Modifier.size(16.dp))
-                                },
-                                onClick = {
-                                    if (!viewOnly && !branch.current) {
-                                        scope.launch {
-                                            when (val res = gitApi.switchBranch(server.address, tokenProvider(), cwd, branch.name)) {
-                                                is ApiResult.Ok -> {
-                                                    error = null
-                                                    showBranches = false
-                                                    refresh()
-                                                }
-                                                is ApiResult.ServerError -> error = res.message
-                                                ApiResult.Unauthorized -> error = "Authentication required. Re-enter your server token."
-                                                else -> error = "Could not switch to ${branch.name}."
+                    SheetSearchField(
+                        value = branchQuery,
+                        onValueChange = { branchQuery = it },
+                        placeholder = stringResource(R.string.git_search_branches),
+                        shape = RoundedCornerShape(12.dp),
+                    )
+                    if (loadingBranches) {
+                        Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
+                            TroupeSpinner(size = 20.dp)
+                        }
+                    }
+                    val groups = branches.filter { it.name.contains(branchQuery, ignoreCase = true) }.groupBy { it.isRemote }
+                    listOf(false, true).forEach { remote ->
+                        val branchGroup = groups[remote].orEmpty()
+                        if (branchGroup.isNotEmpty()) {
+                            SheetGroup(label = stringResource(if (remote) R.string.git_remote_branches else R.string.git_local_branches)) {
+                                branchGroup.forEachIndexed { index, branch ->
+                                    if (index > 0) SheetRowDivider()
+                                    SheetRow(
+                                        title = branch.name,
+                                        selected = branch.current,
+                                        enabled = !viewOnly && !busy,
+                                        leading = { Icon(TroupeIcons.GitBranch, contentDescription = null) },
+                                        onClick = {
+                                            if (!branch.current) {
+                                                mutate(
+                                                    failure = "Could not switch to ${branch.name}",
+                                                    onSuccess = {
+                                                        showBranches = false
+                                                        refresh()
+                                                    },
+                                                ) { token -> gitApi.switchBranch(server.address, token, cwd, branch.name) }
                                             }
-                                        }
-                                    }
-                                },
-                            )
+                                        },
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -442,195 +533,94 @@ fun GitChangesSheet(
                 }
 
                 else -> {
-                    val st = status
-                    val staged = st?.stagedFiles().orEmpty()
-                    val unstaged = st?.unstagedFiles().orEmpty()
-
-                    // Branch switcher & Push bar
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        TroupeButton(
-                            text = st?.branch ?: stringResource(R.string.git_branches),
-                            icon = TroupeIcons.GitBranch,
-                            variant = TroupeButtonVariant.Outline,
+                    SheetGroup(label = stringResource(R.string.git_branch_section)) {
+                        SheetRow(
+                            title = st?.branch ?: stringResource(R.string.git_branches),
+                            leading = { Icon(TroupeIcons.GitBranch, contentDescription = null) },
+                            value = st?.let {
+                                listOfNotNull(it.ahead.takeIf { count -> count > 0 }?.let { count -> "\u2191$count" },
+                                    it.behind.takeIf { count -> count > 0 }?.let { count -> "\u2193$count" })
+                                    .joinToString(" ")
+                            },
+                            showChevron = true,
+                            enabled = !busy && !loadingBranches,
                             onClick = {
                                 showBranches = true
+                                branchQuery = ""
+                                branches = emptyList()
+                                loadingBranches = true
+                                error = null
                                 scope.launch {
-                                    val res = gitApi.branches(server.address, tokenProvider(), cwd)
-                                    if (res is ApiResult.Ok) branches = res.value
+                                    try {
+                                        when (val result = gitApi.branches(server.address, tokenProvider(), cwd)) {
+                                            is ApiResult.Ok -> branches = result.value
+                                            is ApiResult.ServerError -> error = result.message
+                                            ApiResult.Unauthorized -> error = "Authentication required. Re-enter your server token."
+                                            is ApiResult.Unreachable -> error = "Could not load branches."
+                                        }
+                                    } finally {
+                                        loadingBranches = false
+                                    }
                                 }
                             },
-                            modifier = Modifier.weight(1f),
                         )
-                        if (!viewOnly) {
-                            val ahead = st?.ahead ?: 0
-                            TroupeButton(
-                                text = when {
-                                    st?.hasUpstream != true -> stringResource(R.string.git_publish)
-                                    ahead > 0 -> stringResource(R.string.git_push_count, ahead)
-                                    else -> stringResource(R.string.git_up_to_date)
-                                },
-                                variant = TroupeButtonVariant.Secondary,
-                                loading = busy,
-                                enabled = st?.branch != null && (st.hasUpstream != true || ahead > 0),
-                                onClick = {
-                                    busy = true
-                                    error = null
-                                    scope.launch {
-                                        when (val r = gitApi.push(server.address, tokenProvider(), cwd)) {
-                                            is ApiResult.Ok -> refresh()
-                                            is ApiResult.ServerError -> error = r.message
-                                            ApiResult.Unauthorized -> error = "Authentication required. Re-enter your server token."
-                                            else -> error = "Could not push commits."
-                                        }
-                                        busy = false
-                                    }
-                                },
-                            )
-                        }
                     }
 
-                    if (staged.isEmpty() && unstaged.isEmpty()) {
+                    if (status != null && stagedFiles.isEmpty() && unstagedFiles.isEmpty()) {
                         Text(
                             text = stringResource(R.string.git_clean_working_tree),
                             style = typo.bodyMedium,
                             color = palette.mutedForeground,
                             modifier = Modifier.padding(vertical = 12.dp),
                         )
-                    } else {
-                        if (staged.isNotEmpty()) {
-                            Text(
-                                text = "${stringResource(R.string.git_staged)} (${staged.size})",
-                                style = typo.labelMedium,
-                                color = palette.mutedForeground,
-                            )
-                            SheetGroup {
-                                staged.forEachIndexed { idx, file ->
-                                    if (idx > 0) SheetRowDivider()
+                    }
+                    listOf(true to stagedFiles, false to unstagedFiles).forEach { (staged, files) ->
+                        if (files.isNotEmpty()) {
+                            val label = stringResource(if (staged) R.string.git_staged else R.string.git_changes)
+                            SheetGroup(label = "$label (${files.size})") {
+                                files.forEachIndexed { index, file ->
+                                    if (index > 0) SheetRowDivider()
                                     SheetRow(
                                         title = file.path.substringAfterLast('/'),
                                         subtitle = file.path.substringBeforeLast('/', "").takeIf { it.isNotEmpty() },
+                                        leading = { Icon(TroupeIcons.FileDiff, contentDescription = null) },
                                         trailing = {
                                             Text(
                                                 text = file.status.take(1).uppercase(),
                                                 style = typo.labelSmall,
-                                                color = palette.diffAddedForeground,
+                                                color = if (staged) palette.diffAddedForeground else palette.diffModified,
                                             )
                                         },
-                                        onClick = {
-                                            scope.launch {
-                                                val res = gitApi.diff(server.address, tokenProvider(), cwd, file.path, staged = true)
-                                                if (res is ApiResult.Ok) {
-                                                    confirmDiscard = null
-                                                    activeDiff = Triple(file.path, true, res.value)
-                                                }
-                                            }
-                                        },
+                                        enabled = !busy,
+                                        onClick = { openDiff(file, staged) },
                                     )
                                 }
                             }
                         }
-
-                        if (unstaged.isNotEmpty()) {
-                            Text(
-                                text = "${stringResource(R.string.git_changes)} (${unstaged.size})",
-                                style = typo.labelMedium,
-                                color = palette.mutedForeground,
-                            )
-                            SheetGroup {
-                                unstaged.forEachIndexed { idx, file ->
-                                    if (idx > 0) SheetRowDivider()
-                                    SheetRow(
-                                        title = file.path.substringAfterLast('/'),
-                                        subtitle = file.path.substringBeforeLast('/', "").takeIf { it.isNotEmpty() },
-                                        trailing = {
-                                            Text(
-                                                text = file.status.take(1).uppercase(),
-                                                style = typo.labelSmall,
-                                                color = palette.diffModified,
-                                            )
-                                        },
-                                        onClick = {
-                                            scope.launch {
-                                                val res = gitApi.diff(server.address, tokenProvider(), cwd, file.path, staged = false)
-                                                if (res is ApiResult.Ok) {
-                                                    confirmDiscard = null
-                                                    activeDiff = Triple(file.path, false, res.value)
-                                                }
-                                            }
-                                        },
-                                    )
-                                }
-                            }
-                        }
-
-                        if (!viewOnly && staged.isNotEmpty()) {
-                            OutlinedTextField(
-                                value = commitMessage,
-                                onValueChange = { commitMessage = it },
-                                label = { Text(stringResource(R.string.git_commit_summary)) },
-                                // Locked while the commit runs: what is typed then would be cleared unsent.
-                                enabled = !busy,
-                                singleLine = true,
-                                textStyle = typo.bodyLarge,
-                                modifier = Modifier.fillMaxWidth(),
-                                colors = OutlinedTextFieldDefaults.colors(
-                                    focusedBorderColor = palette.ring,
-                                    unfocusedBorderColor = palette.border,
-                                    focusedTextColor = palette.foreground,
-                                    unfocusedTextColor = palette.foreground,
-                                ),
-                            )
-                            OutlinedTextField(
-                                value = commitDescription,
-                                onValueChange = { commitDescription = it },
-                                label = { Text(stringResource(R.string.git_commit_description)) },
-                                enabled = !busy,
-                                minLines = 2,
-                                maxLines = 5,
-                                textStyle = typo.bodyLarge,
-                                modifier = Modifier.fillMaxWidth(),
-                                colors = OutlinedTextFieldDefaults.colors(
-                                    focusedBorderColor = palette.ring,
-                                    unfocusedBorderColor = palette.border,
-                                    focusedTextColor = palette.foreground,
-                                    unfocusedTextColor = palette.foreground,
-                                ),
-                            )
-                            TroupeButton(
-                                text = st?.branch?.let { stringResource(R.string.git_commit_to, it) }
-                                    ?: stringResource(R.string.git_commit_action),
-                                enabled = commitMessage.isNotBlank(),
-                                loading = busy,
-                                onClick = {
-                                    busy = true
-                                    error = null
-                                    scope.launch {
-                                        val committed = gitApi.commit(
-                                            server.address,
-                                            tokenProvider(),
-                                            cwd,
-                                            commitMessage.trim(),
-                                            commitDescription.trim(),
-                                        )
-                                        when (val r = committed) {
-                                            is ApiResult.Ok -> {
-                                                commitMessage = ""
-                                                commitDescription = ""
-                                                refresh()
-                                            }
-                                            is ApiResult.ServerError -> error = "Failed to commit: ${r.message}"
-                                            ApiResult.Unauthorized -> error = "Authentication required. Re-enter your server token."
-                                            else -> error = "Failed to commit: the server did not answer."
-                                        }
-                                        busy = false
-                                    }
-                                },
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                        }
+                    }
+                    if (!viewOnly && stagedFiles.isNotEmpty()) {
+                        GlassTextField(
+                            label = stringResource(R.string.git_commit_summary),
+                            value = commitMessage,
+                            onValueChange = { commitMessage = it },
+                            enabled = !busy,
+                        )
+                        OutlinedTextField(
+                            value = commitDescription,
+                            onValueChange = { commitDescription = it },
+                            label = { Text(stringResource(R.string.git_commit_description)) },
+                            enabled = !busy,
+                            minLines = 2,
+                            maxLines = 5,
+                            textStyle = typo.bodyLarge,
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedBorderColor = palette.ring,
+                                unfocusedBorderColor = palette.border,
+                                focusedTextColor = palette.foreground,
+                                unfocusedTextColor = palette.foreground,
+                            ),
+                        )
                     }
                 }
             }
@@ -690,12 +680,13 @@ fun GitHistoryPane(
 ) {
     val palette = TroupeTheme.palette
     val typo = TroupeTheme.typography
-    var commits by remember(cwd) { mutableStateOf<List<GitCommitEntry>>(emptyList()) }
-    var loading by remember(cwd) { mutableStateOf(true) }
-    var error by remember { mutableStateOf<String?>(null) }
+    var commits by remember(server.id, cwd) { mutableStateOf<List<GitCommitEntry>>(emptyList()) }
+    var loading by remember(server.id, cwd) { mutableStateOf(true) }
+    var error by remember(server.id, cwd) { mutableStateOf<String?>(null) }
 
     LaunchedEffect(server.id, cwd) {
         loading = true
+        error = null
         when (val res = gitApi.log(server.address, tokenProvider(), cwd)) {
             is ApiResult.Ok -> {
                 commits = res.value
@@ -720,34 +711,45 @@ fun GitHistoryPane(
             else -> LazyColumn(
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = androidx.compose.foundation.layout.PaddingValues(12.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                items(commits, key = { it.hash }) { commit ->
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(palette.card)
-                            .border(0.5.dp, palette.border, RoundedCornerShape(12.dp))
-                            .padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        Text(
-                            text = commit.subject.ifBlank { commit.hash.take(8) },
-                            style = typo.titleSmall,
-                            color = palette.foreground,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                        ) {
+                val today = java.time.LocalDate.now()
+                val grouped = commits.groupBy { it.date.substringBefore('T').substringBefore(' ') }
+                grouped.forEach { (date, group) ->
+                    if (date.isNotBlank()) {
+                        item(key = "date-$date") {
+                            val label = when (date) {
+                                today.toString() -> stringResource(R.string.git_history_today)
+                                today.minusDays(1).toString() -> stringResource(R.string.git_history_yesterday)
+                                else -> date
+                            }
                             Text(
-                                text = commit.author,
-                                style = typo.bodySmall,
+                                label,
+                                style = typo.labelMedium,
                                 color = palette.mutedForeground,
+                                modifier = Modifier.padding(top = 12.dp, bottom = 8.dp),
                             )
+                        }
+                    }
+                    items(group, key = { it.hash }) { commit ->
+                        androidx.compose.material3.HorizontalDivider(color = palette.hairline)
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(TroupeIcons.History, contentDescription = null, tint = palette.mutedForeground, modifier = Modifier.size(18.dp))
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(
+                                    text = commit.subject.ifBlank { commit.hash.take(8) },
+                                    style = typo.titleSmall,
+                                    color = palette.foreground,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                if (commit.author.isNotBlank()) {
+                                    Text(commit.author, style = typo.bodySmall, color = palette.mutedForeground)
+                                }
+                            }
                             Text(
                                 text = commit.shortHash.ifBlank { commit.hash.take(7) },
                                 style = typo.labelSmall.copy(fontFamily = MonoFamily),

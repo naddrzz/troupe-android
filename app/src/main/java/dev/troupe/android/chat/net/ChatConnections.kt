@@ -1,6 +1,9 @@
 package dev.troupe.android.chat.net
 
 import dev.troupe.android.chat.PendingRequests
+import dev.troupe.android.agents.PreparedChat
+import dev.troupe.android.chat.protocol.SessionAgent
+import dev.troupe.android.chat.protocol.SessionControls
 import dev.troupe.android.core.net.ApiResult
 import dev.troupe.android.core.net.Backoff
 import dev.troupe.android.core.net.ConnectionFailure
@@ -23,9 +26,11 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
@@ -54,6 +59,32 @@ class ChatConnection internal constructor(
     val state: StateFlow<ConnectionState> get() = lifecycle.state
     /** Changes on every new connection; the server has then forgotten every subscription and watch. */
     val generation: StateFlow<Int> get() = lifecycle.generation
+    private val launchMetadata = ConcurrentHashMap<String, Pair<SessionAgent, SessionControls>>()
+
+    internal fun handOffLaunch(chat: PreparedChat) {
+        launchMetadata.clear()
+        launchMetadata[chat.sessionId] = chat.agent to chat.controls
+    }
+
+    internal fun takeLaunchMetadata(sessionId: String): Pair<SessionAgent, SessionControls>? = launchMetadata.remove(sessionId)
+
+    internal fun disposePreparation(chat: PreparedChat) {
+        connectionScope.launch {
+            withTimeoutOrNull(45.seconds) {
+                while (true) {
+                    val before = generation.value
+                    try {
+                        chat.dispose(socket)
+                        return@withTimeoutOrNull
+                    } catch (_: ChatDisconnected) {
+                        generation.first { it > before }
+                    } catch (_: IOException) {
+                        return@withTimeoutOrNull
+                    }
+                }
+            }
+        }
+    }
 
     fun retry() = lifecycle.retry()
 

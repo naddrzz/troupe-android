@@ -1,16 +1,13 @@
 package dev.troupe.android.snapshots
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -21,7 +18,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -31,12 +27,16 @@ import dev.troupe.android.core.store.PersistenceKeys
 import dev.troupe.android.core.store.StoreReadResult
 import dev.troupe.android.core.store.WebStoreClient
 import dev.troupe.android.core.theme.TroupeTheme
+import dev.troupe.android.core.ui.SheetGroup
+import dev.troupe.android.core.ui.SheetRow
+import dev.troupe.android.core.ui.SheetRowDivider
 import dev.troupe.android.core.ui.TroupeButton
 import dev.troupe.android.core.ui.TroupeButtonVariant
 import dev.troupe.android.core.ui.TroupeIconButton
 import dev.troupe.android.core.ui.TroupeIcons
 import dev.troupe.android.core.ui.TroupeMobileSheet
 import dev.troupe.android.core.ui.TroupeSpinner
+import dev.troupe.android.shell.GlassTextField
 import dev.troupe.android.terminal.protocol.PreservedTerminal
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
@@ -79,19 +79,20 @@ fun SnapshotsSheet(
     viewOnly: Boolean,
     onDismiss: () -> Unit,
     onRestoreSnapshot: (PersistedSnapshotDto) -> Unit,
+    projectName: String? = null,
 ) {
     val palette = TroupeTheme.palette
     val typo = TroupeTheme.typography
     val scope = rememberCoroutineScope()
 
-    var snapshots by remember(projectId) { mutableStateOf<List<PersistedSnapshotDto>>(emptyList()) }
-    var loading by remember(projectId) { mutableStateOf(true) }
-    var loadSucceeded by remember(projectId) { mutableStateOf(false) }
-    var error by remember(projectId) { mutableStateOf<String?>(null) }
-    var saving by remember(projectId) { mutableStateOf(false) }
-    var nameInput by remember(projectId) { mutableStateOf("") }
+    var snapshots by remember(projectId, storeClient) { mutableStateOf<List<PersistedSnapshotDto>>(emptyList()) }
+    var loading by remember(projectId, storeClient) { mutableStateOf(true) }
+    var loadSucceeded by remember(projectId, storeClient) { mutableStateOf(false) }
+    var error by remember(projectId, storeClient) { mutableStateOf<String?>(null) }
+    var saving by remember(projectId, storeClient) { mutableStateOf(false) }
+    var nameInput by remember(projectId, storeClient) { mutableStateOf("") }
     /** Id of the snapshot whose restore waits for confirmation. */
-    var confirmRestore by remember(projectId) { mutableStateOf<String?>(null) }
+    var confirmRestore by remember(projectId, storeClient) { mutableStateOf<String?>(null) }
 
     fun persist(next: List<PersistedSnapshotDto>, savedNameToClear: String? = null) {
         if (!loadSucceeded || saving) return
@@ -155,63 +156,114 @@ fun SnapshotsSheet(
         loading = false
     }
 
+    val restoring = confirmRestore?.let { id -> snapshots.firstOrNull { it.id == id } }
+        ?.takeUnless { viewOnly }
+    val close = if (restoring != null) ({ confirmRestore = null }) else onDismiss
+
     TroupeMobileSheet(
-        title = stringResource(R.string.shell_snapshots),
-        onDismiss = onDismiss,
+        title = stringResource(if (restoring != null) R.string.snapshots_restore_title else R.string.shell_snapshots),
+        subtitle = restoring?.name ?: projectName,
+        icon = if (restoring != null) TroupeIcons.Refresh else TroupeIcons.Camera,
+        heightFraction = .88f,
+        canPop = restoring != null,
+        onPop = { confirmRestore = null },
+        onDismiss = close,
+        footer = if (viewOnly) null else ({
+            if (restoring != null) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TroupeButton(
+                        text = stringResource(R.string.files_cancel),
+                        variant = TroupeButtonVariant.Secondary,
+                        onClick = { confirmRestore = null },
+                        modifier = Modifier.weight(1f),
+                    )
+                    TroupeButton(
+                        text = stringResource(R.string.snapshots_restore),
+                        icon = TroupeIcons.Refresh,
+                        onClick = {
+                            onDismiss()
+                            onRestoreSnapshot(restoring)
+                        },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            } else {
+                TroupeButton(
+                    text = stringResource(R.string.snapshots_save),
+                    icon = TroupeIcons.Camera,
+                    enabled = loadSucceeded && nameInput.isNotBlank(),
+                    loading = saving,
+                    onClick = {
+                        val name = nameInput.trim()
+                        val snapshot = PersistedSnapshotDto(
+                            id = UUID.randomUUID().toString(),
+                            projectId = projectId,
+                            name = name,
+                            createdAt = Instant.now().toString(),
+                            terminals = terminals.map {
+                                PersistedTerminalEntry(
+                                    id = it.id,
+                                    name = it.shell.substringAfterLast('/'),
+                                    shell = it.shell,
+                                    cwd = it.cwd,
+                                )
+                            },
+                            activeTerminalId = terminals.firstOrNull()?.id,
+                        )
+                        persist(listOf(snapshot) + snapshots, savedNameToClear = name)
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        }),
     ) {
-        Column(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
+        if (restoring != null) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(palette.warning.copy(alpha = .09f), androidx.compose.foundation.shape.RoundedCornerShape(12.dp))
+                    .padding(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Icon(TroupeIcons.History, contentDescription = null, tint = palette.warning)
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(stringResource(R.string.snapshots_restore_question), style = typo.titleSmall, color = palette.warning)
+                    Text(
+                        pluralStringResource(
+                            R.plurals.snapshots_restore_confirm,
+                            restoring.terminals.size,
+                            restoring.name,
+                            restoring.terminals.size,
+                        ),
+                        style = typo.bodySmall,
+                        color = palette.foreground,
+                    )
+                }
+            }
+            SheetGroup(label = stringResource(R.string.snapshots_details)) {
+                restoring.terminals.forEachIndexed { index, terminal ->
+                    if (index > 0) SheetRowDivider()
+                    SheetRow(
+                        title = terminal.name,
+                        subtitle = terminal.cwd,
+                        leading = { Icon(TroupeIcons.Terminal, contentDescription = null) },
+                        enabled = false,
+                        onClick = {},
+                    )
+                }
+            }
+        } else {
             if (error != null) {
                 Text(text = error!!, style = typo.bodySmall, color = palette.destructive)
             }
             if (!viewOnly) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    OutlinedTextField(
-                        value = nameInput,
-                        onValueChange = { nameInput = it },
-                        placeholder = { Text(stringResource(R.string.snapshots_name_hint)) },
-                        enabled = loadSucceeded && !saving,
-                        singleLine = true,
-                        textStyle = typo.bodyLarge,
-                        modifier = Modifier.weight(1f),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = palette.ring,
-                            unfocusedBorderColor = palette.border,
-                            focusedTextColor = palette.foreground,
-                            unfocusedTextColor = palette.foreground,
-                        ),
-                    )
-                    TroupeButton(
-                        text = stringResource(R.string.snapshots_save),
-                        enabled = loadSucceeded && !saving && nameInput.isNotBlank(),
-                        loading = saving,
-                        onClick = {
-                            val trimmedName = nameInput.trim()
-                            val snap = PersistedSnapshotDto(
-                                id = UUID.randomUUID().toString(),
-                                projectId = projectId,
-                                name = trimmedName,
-                                createdAt = Instant.now().toString(),
-                                terminals = terminals.map {
-                                    PersistedTerminalEntry(
-                                        id = it.id,
-                                        name = it.shell.substringAfterLast('/'),
-                                        shell = it.shell,
-                                        cwd = it.cwd,
-                                    )
-                                },
-                                activeTerminalId = terminals.firstOrNull()?.id,
-                            )
-                            persist(listOf(snap) + snapshots, savedNameToClear = trimmedName)
-                        },
-                    )
-                }
+                GlassTextField(
+                    label = stringResource(R.string.snapshots_name_hint),
+                    value = nameInput,
+                    onValueChange = { nameInput = it },
+                    enabled = loadSucceeded && !saving,
+                )
             }
 
             when {
@@ -226,60 +278,30 @@ fun SnapshotsSheet(
                     Text(text = stringResource(R.string.snapshots_empty), style = typo.titleSmall, color = palette.foreground)
                     Text(text = stringResource(R.string.snapshots_empty_body), style = typo.bodyMedium, color = palette.mutedForeground)
                 }
-                else -> snapshots.forEach { snap ->
-                    if (confirmRestore == snap.id) {
-                        Text(
-                            text = pluralStringResource(
-                                R.plurals.snapshots_restore_confirm,
-                                snap.terminals.size,
-                                snap.name,
-                                snap.terminals.size,
+                else -> SheetGroup(label = stringResource(R.string.snapshots_saved)) {
+                    snapshots.forEachIndexed { index, snapshot ->
+                        if (index > 0) SheetRowDivider()
+                        SheetRow(
+                            title = snapshot.name,
+                            subtitle = snapshot.createdAt.take(10),
+                            value = pluralStringResource(
+                                R.plurals.snapshots_terminal_count,
+                                snapshot.terminals.size,
+                                snapshot.terminals.size,
                             ),
-                            style = typo.bodySmall,
-                            color = palette.warning,
+                            leading = { Icon(TroupeIcons.History, contentDescription = null) },
+                            enabled = !viewOnly && !saving,
+                            onClick = { confirmRestore = snapshot.id },
+                            trailing = if (viewOnly) null else ({
+                                TroupeIconButton(
+                                    icon = TroupeIcons.Trash,
+                                    contentDescription = stringResource(R.string.servers_remove),
+                                    onClick = { persist(snapshots.filterNot { it.id == snapshot.id }) },
+                                    enabled = loadSucceeded && !saving,
+                                    iconSize = 17.dp,
+                                )
+                            }),
                         )
-                    }
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(palette.card)
-                            .border(0.5.dp, palette.border, RoundedCornerShape(12.dp))
-                            .padding(12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(snap.name, style = typo.titleSmall, color = palette.foreground)
-                            Text(
-                                text = "${snap.terminals.size} terminals",
-                                style = typo.bodySmall,
-                                color = palette.mutedForeground,
-                            )
-                        }
-                        if (!viewOnly) {
-                            TroupeButton(
-                                text = stringResource(R.string.snapshots_restore),
-                                variant = TroupeButtonVariant.Secondary,
-                                minHeight = 36.dp,
-                                onClick = {
-                                    if (confirmRestore != snap.id) {
-                                        confirmRestore = snap.id
-                                    } else {
-                                        onDismiss()
-                                        onRestoreSnapshot(snap)
-                                    }
-                                },
-                            )
-                            TroupeIconButton(
-                                icon = TroupeIcons.Trash,
-                                contentDescription = stringResource(R.string.servers_remove),
-                                onClick = { persist(snapshots.filterNot { it.id == snap.id }) },
-                                enabled = loadSucceeded && !saving,
-                                iconSize = 16.dp,
-                                contentColor = palette.mutedForeground,
-                            )
-                        }
                     }
                 }
             }

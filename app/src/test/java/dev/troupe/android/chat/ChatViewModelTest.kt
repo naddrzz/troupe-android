@@ -1,6 +1,7 @@
 package dev.troupe.android.chat
 
 import dev.troupe.android.R
+import dev.troupe.android.chat.protocol.SessionControlKind
 import dev.troupe.android.terminal.UiMessage
 import dev.troupe.android.testing.FakeChatServer
 import dev.troupe.android.testing.FakeChatServer.Companion.messageChunk
@@ -19,6 +20,8 @@ import dev.troupe.android.testing.payloadInt
 import dev.troupe.android.testing.payloadString
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.After
@@ -99,6 +102,44 @@ class ChatViewModelTest {
         assertEquals(true, (vm.ui.value.items[2] as ChatItem.AgentMessage).thought)
         assertEquals(listOf(PlanEntry("Read the code", "completed"), PlanEntry("Fix the bug", "in_progress")), vm.ui.value.plan)
         assertEquals(0, chat.requests("recover_session_snapshot").size)
+    }
+
+    @Test fun sessionOptionsFollowTheAcknowledgedCatalogAndUsageSurvivesRecovery() {
+        val vm = open()
+        val initial = Json.parseToJsonElement(
+            """{"agentId":"agent-1",
+                "models":{"currentModelId":"opus","availableModels":[{"modelId":"opus","name":"Opus"}]},
+                "configOptions":[
+                {"id":"model","category":"model","type":"select","currentValue":"opus","options":[
+                    {"group":"claude","name":"Claude","options":[{"value":"opus","name":"Opus"},{"value":"sonnet","name":"Sonnet"}]}]},
+                {"id":"fast","category":"speed","type":"boolean","currentValue":true}
+            ]}""",
+        ) as JsonObject
+        chat.append("s1", "session_created", initial)
+        chat.append("s1", "usage_update", Json.parseToJsonElement("""{"used":70000,"size":200000}""") as JsonObject)
+        eventually { vm.ui.value.controls.available.size == 2 && vm.ui.value.controls.usage?.remaining == 130_000L }
+
+        val model = vm.ui.value.controls.available.single { it.kind == SessionControlKind.Model }
+        assertEquals("Claude", model.choices.last().group)
+        vm.setSessionControl(model, JsonPrimitive("sonnet"))
+        eventually { vm.ui.value.controlsNotice != null }
+        assertEquals(JsonPrimitive("opus"), vm.ui.value.controls.available.first().current)
+
+        val options = initial.getValue("configOptions") as JsonArray
+        val updated = JsonObject((options.first() as JsonObject) + ("currentValue" to JsonPrimitive("sonnet")))
+        chat.sessionOptionReply = JsonArray(listOf(updated))
+        vm.setSessionControl(model, JsonPrimitive("sonnet"))
+        eventually { vm.ui.value.controls.available.singleOrNull()?.current == JsonPrimitive("sonnet") }
+        assertEquals("sonnet", chat.requests("set_config_option").last().payloadString("valueId"))
+
+        chat.append("s1", "config_options_update", JsonObject(mapOf("configOptions" to JsonArray(listOf(updated)))))
+        chat.gap("s1")
+        eventually { chat.requests("recover_session_snapshot").isNotEmpty() }
+        eventually { vm.ui.value.controls.available.size == 1 && vm.ui.value.controls.usage?.remaining == 130_000L }
+        chat.append("s1", "usage_update", Json.parseToJsonElement("""{"used":1,"size":0}""") as JsonObject)
+        eventually { vm.ui.value.controls.usage == null }
+        chat.append("s1", "config_options_update", JsonObject(mapOf("configOptions" to JsonArray(emptyList()))))
+        eventually { vm.ui.value.controls.available.isEmpty() }
     }
 
     @Test fun subagentTextStaysOutButAnExplicitNullParentIsTheMainAgent() {

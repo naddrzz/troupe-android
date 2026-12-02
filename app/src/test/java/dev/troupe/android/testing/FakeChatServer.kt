@@ -65,6 +65,8 @@ class FakeChatServer internal constructor(
     @Volatile var replayBeforeReply: Boolean = true
     /** Request types the host receives but never answers, as a host that hangs on them. */
     @Volatile var unanswered: Set<String> = emptySet()
+    /** The configured result of a session option write. */
+    @Volatile var sessionOptionReply: JsonArray? = null
     /** true: include authoritative `pendingQuestions` on subscribe/snapshot replies (newer Troupe Server). */
     @Volatile var sendPendingQuestions: Boolean = false
     /** Runs on the connection's thread before a `watch` request is answered; blocking it holds the snapshot back. */
@@ -246,6 +248,7 @@ class FakeChatServer internal constructor(
                     reply(id, Err("forbidden", "`$type` requires write capability; this connection is view-only"))
                 type == "send_prompt" -> sendPrompt(id, payload, request["command_id"]?.jsonPrimitive?.contentOrNull)
                 type == "cancel_prompt" -> cancelPrompt(id, payload)
+                type == "set_config_option" -> reply(id, sessionOptionReply ?: Err("unsupported", "option refused"))
                 type == "respond_permission" || type == "answer_question" ->
                     ledgered(id, type, request["command_id"]?.jsonPrimitive?.contentOrNull) { answer(type, payload) }
                 else -> reply(id, Err("unsupported", "unknown request `$type`"))
@@ -422,7 +425,7 @@ class FakeChatServer internal constructor(
         private const val HISTORY = "chat_history"
         private const val AGENTS = "agents"
         /** Requests a view-only connection is refused (`forbidden`). */
-        val WRITES = setOf("send_prompt", "cancel_prompt", "respond_permission", "answer_question")
+        val WRITES = setOf("send_prompt", "cancel_prompt", "respond_permission", "answer_question", "set_config_option")
 
         fun event(sessionId: String, seq: Long, type: String, payload: JsonObject) = buildJsonObject {
             put("sid", sessionId)

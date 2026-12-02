@@ -12,7 +12,11 @@ import dev.troupe.android.chat.net.ChatDisconnected
 import dev.troupe.android.chat.net.ChatRequestTimeout
 import dev.troupe.android.chat.protocol.ChatErrorCodes
 import dev.troupe.android.chat.protocol.ChatFrame
+import dev.troupe.android.chat.protocol.SessionAgent
+import dev.troupe.android.chat.protocol.SessionControl
+import dev.troupe.android.chat.protocol.SessionControls
 import dev.troupe.android.chat.protocol.SubscribeReply
+import dev.troupe.android.chat.protocol.parseSessionAgent
 import dev.troupe.android.chat.protocol.parseSnapshot
 import dev.troupe.android.core.net.ConnectionState
 import dev.troupe.android.core.net.ViewOnlyRegistry
@@ -29,6 +33,8 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.add
 import kotlinx.serialization.json.addJsonObject
 import kotlinx.serialization.json.buildJsonObject
@@ -51,6 +57,12 @@ data class ChatUi(
     val requests: List<PendingRequest> = emptyList(),
     /** Ids of the [requests] whose answer is on its way. */
     val answering: Set<String> = emptySet(),
+    val agentId: String? = null,
+    val agentName: String? = null,
+    val agentConfigId: String? = null,
+    val controls: SessionControls = SessionControls(),
+    val updatingControl: String? = null,
+    val controlsNotice: UiMessage? = null,
 )
 
 /**
@@ -99,9 +111,14 @@ class ChatViewModel @Inject constructor(
     /** Requests answered here or elsewhere: a snapshot that replays them does not bring them back. */
     private val resolved = HashSet<String>()
     private val answering = HashSet<String>()
+    private data class ControlWrite(val id: String, val agentId: String, val control: SessionControl, val value: JsonPrimitive)
+    private var controlWrite: ControlWrite? = null
+    private var agentSummaries: JsonElement? = null
+    private var launchedAgent: SessionAgent? = null
 
     private sealed interface Input {
         data class Frame(val frame: ChatFrame) : Input
+        data class Agents(val payload: JsonElement?) : Input
         data object Connected : Input
     }
 
@@ -111,6 +128,8 @@ class ChatViewModel @Inject constructor(
     private var lastSeq = 0L
     /** The current subscription's replay boundary: seqs above it are live and must be contiguous. */
     private var headSeq = 0L
+    /** Older v7 replies report only the replay count, with no epoch or live boundary. */
+    private var legacySubscription = false
 
     init {
         viewModelScope.launch {
@@ -120,6 +139,10 @@ class ChatViewModel @Inject constructor(
                 return@launch _ui.update { it.copy(loading = false, error = e.failure.userMessage(null)) }
             }
             link = current
+            current.takeLaunchMetadata(sessionId)?.let { (agent, controls) ->
+                launchedAgent = agent
+                transcript.controls = controls
+            }
             launch(start = CoroutineStart.UNDISPATCHED) {
                 current.socket.frames.collect { frame ->
                     val sid = when (frame) {
@@ -127,7 +150,9 @@ class ChatViewModel @Inject constructor(
                         is ChatFrame.Gap -> frame.sid
                         else -> null
                     }
-                    if (sid == sessionId) inbox.send(Input.Frame(frame))
+                    if (sid == sessionId || frame is ChatFrame.Reply && frame.commandId == controlWrite?.id && frame.commandId != null) {
+                        inbox.send(Input.Frame(frame))
+                    }
                 }
             }
             launch {
@@ -136,13 +161,24 @@ class ChatViewModel @Inject constructor(
                     if (state is ConnectionState.Failed) _ui.update { it.copy(loading = false, error = state.reason.userMessage(state.message)) }
                 }
             }
-            launch { current.generation.collect { if (it > 0) inbox.send(Input.Connected) } }
+            launch {
+                current.generation.collect { generation ->
+                    if (generation <= 0) return@collect
+                    inbox.send(Input.Connected)
+                    refreshAgents(current)
+                }
+            }
             for (input in inbox) {
                 when (input) {
                     Input.Connected -> subscribe(current)
+                    is Input.Agents -> {
+                        agentSummaries = input.payload
+                        publishAgent()
+                    }
                     is Input.Frame -> when (val frame = input.frame) {
                         is ChatFrame.Gap -> recover(current)
                         is ChatFrame.Event -> onEvent(current, frame)
+                        is ChatFrame.Reply -> acknowledgeControl(frame)
                         else -> Unit
                     }
                 }
@@ -164,7 +200,7 @@ class ChatViewModel @Inject constructor(
         viewModelScope.launch {
             val text = _draft.value.trim()
             if (text.isEmpty() || viewOnly.value || _ui.value.turnRunning) return@launch
-            val agentId = transcript.agentId ?: return@launch _ui.update { it.copy(notice = UiMessage(R.string.chat_no_agent)) }
+            val agentId = currentAgentId() ?: return@launch _ui.update { it.copy(notice = UiMessage(R.string.chat_no_agent)) }
             val turnId = UUID.randomUUID().toString()
             sending = turnId
             _draft.value = ""
@@ -190,13 +226,64 @@ class ChatViewModel @Inject constructor(
     fun cancel() {
         viewModelScope.launch {
             if (viewOnly.value) return@launch
-            val agentId = transcript.agentId ?: return@launch
+            val agentId = currentAgentId() ?: return@launch
             val reply = command("cancel_prompt", buildJsonObject {
                 put("agentId", agentId)
                 put("sessionId", sessionId)
             }, commandId = null)
             if (reply != null && !reply.ok) _ui.update { it.copy(notice = refusal(reply)) }
         }
+    }
+
+    fun setSessionControl(control: SessionControl, value: JsonPrimitive) {
+        if (viewOnly.value || controlWrite != null || connection.value != ConnectionState.Connected) return
+        val current = transcript.controls.available.firstOrNull { it.id == control.id && it.source == control.source } ?: return
+        if (current.current == value || current.choices.none { it.value == value }) return
+        val agentId = currentAgentId() ?: return
+        val write = ControlWrite(UUID.randomUUID().toString(), agentId, current, value)
+        controlWrite = write
+        _ui.update { it.copy(updatingControl = current.id, controlsNotice = null) }
+        viewModelScope.launch {
+            val reply = command(current.source.command, current.payload(agentId, sessionId, value), write.id, ordered = true)
+            if (reply == null && controlWrite == write) {
+                controlWrite = null
+                _ui.update { it.copy(updatingControl = null, controlsNotice = UiMessage(R.string.session_control_update_failed)) }
+            }
+        }
+    }
+
+    private fun acknowledgeControl(reply: ChatFrame.Reply) {
+        val write = controlWrite?.takeIf { it.id == reply.commandId } ?: return
+        controlWrite = null
+        if (reply.ok && write.agentId == currentAgentId()) {
+            transcript.controls = transcript.controls.acknowledged(write.control, write.value, reply.payload)
+        }
+        _ui.update {
+            it.copy(
+                controls = transcript.controls,
+                updatingControl = null,
+                controlsNotice = if (!reply.ok) refusal(reply) ?: UiMessage(R.string.session_settings_view_only) else null,
+            )
+        }
+    }
+
+    private fun sessionAgent(): SessionAgent? = parseSessionAgent(agentSummaries, sessionId, transcript.agentId)
+        ?: launchedAgent?.takeIf { transcript.agentId == null || it.id == transcript.agentId }
+
+    private fun currentAgentId(): String? = sessionAgent()?.id ?: transcript.agentId
+
+    private fun publishAgent() {
+        val agent = sessionAgent()
+        _ui.update { it.copy(agentId = agent?.id ?: transcript.agentId, agentName = agent?.name, agentConfigId = agent?.configId) }
+    }
+
+    private suspend fun refreshAgents(connection: ChatConnection) {
+        val reply = try {
+            connection.socket.request("list_agents", JsonObject(emptyMap()))
+        } catch (_: IOException) {
+            return
+        }
+        if (reply.ok) inbox.send(Input.Agents(reply.payload))
     }
 
     /** Chooses one of a permission request's options. */
@@ -254,12 +341,13 @@ class ChatViewModel @Inject constructor(
      * resent: it may have run, and a resend could hit a later turn. Null when no reply came in time,
      * the connection failed for good, or a write without [commandId] lost its connection.
      */
-    private suspend fun command(type: String, payload: JsonObject, commandId: String?): ChatFrame.Reply? {
+    private suspend fun command(type: String, payload: JsonObject, commandId: String?, ordered: Boolean = false): ChatFrame.Reply? {
         val connection = link ?: return null
         while (true) {
             val before = connection.generation.value
             try {
-                return connection.socket.request(type, payload, commandId)
+                return if (ordered && commandId != null) connection.socket.requestOrdered(type, payload, commandId)
+                else connection.socket.request(type, payload, commandId)
             } catch (e: ChatDisconnected) {
                 if (commandId == null) return null
                 combine(connection.generation, connection.state) { generation, state ->
@@ -274,7 +362,7 @@ class ChatViewModel @Inject constructor(
 
     private suspend fun onEvent(connection: ChatConnection, event: ChatFrame.Event) {
         if (event.seq <= lastSeq) return
-        if (event.seq > headSeq && event.seq != maxOf(lastSeq, headSeq) + 1) return recover(connection)
+        if (!legacySubscription && event.seq > headSeq && event.seq != maxOf(lastSeq, headSeq) + 1) return recover(connection)
         transcript.apply(event)
         lastSeq = event.seq
         publish()
@@ -282,7 +370,7 @@ class ChatViewModel @Inject constructor(
 
     private suspend fun subscribe(connection: ChatConnection) {
         // A nonzero cursor without its epoch is never sent: it takes the snapshot path.
-        if (lastSeq > 0 && logEpoch.isEmpty()) return recover(connection)
+        if (!legacySubscription && lastSeq > 0 && logEpoch.isEmpty()) return recover(connection)
         val reply = request(connection, "subscribe", buildJsonObject {
             put("sessionId", sessionId)
             put("lastSeq", lastSeq)
@@ -293,6 +381,7 @@ class ChatViewModel @Inject constructor(
                 ?: return unavailable()
             logEpoch = subscribed.logEpoch
             headSeq = subscribed.headSeq
+            legacySubscription = (reply.payload as? JsonObject)?.containsKey("headSeq") != true
             parsePendingPermissions(sessionId, reply.payload)?.let { transcript.installPermissions(it, headSeq) }
             parsePendingQuestions(sessionId, reply.payload)?.let { transcript.installQuestions(it, headSeq) }
             publish()
@@ -332,6 +421,7 @@ class ChatViewModel @Inject constructor(
     private fun publish() {
         val requests = transcript.pending().filter { it.id !in resolved }
         link?.pending?.set(sessionId, requests)
+        val agent = sessionAgent()
         _ui.update {
             it.copy(
                 loading = false,
@@ -341,6 +431,10 @@ class ChatViewModel @Inject constructor(
                 turnRunning = transcript.turnRunning || sending != null,
                 requests = requests,
                 answering = answering.toSet(),
+                agentId = agent?.id ?: transcript.agentId,
+                agentName = agent?.name,
+                agentConfigId = agent?.configId,
+                controls = transcript.controls,
             )
         }
     }

@@ -69,7 +69,12 @@ class ChatSocket internal constructor(
     private val _activity = MutableSharedFlow<Unit>(extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
     override val activity: Flow<Unit> = _activity.asSharedFlow()
 
-    private val pending = ConcurrentHashMap<String, CompletableDeferred<ChatFrame.Reply>>()
+    private class PendingReply(
+        val reply: CompletableDeferred<ChatFrame.Reply>,
+        val orderedCommandId: String?,
+    )
+
+    private val pending = ConcurrentHashMap<String, PendingReply>()
     @Volatile private var connection: Connection? = null
 
     private class Connection {
@@ -131,6 +136,12 @@ class ChatSocket internal constructor(
         return send(current, type, payload, commandId, timeout)
     }
 
+    /** Delivers a write acknowledgement on [frames] between the session events that surround it. */
+    internal suspend fun requestOrdered(type: String, payload: JsonObject, commandId: String): ChatFrame.Reply {
+        val current = connection?.takeIf { it.authenticated } ?: throw ChatDisconnected()
+        return send(current, type, payload, commandId, ordered = true)
+    }
+
     /**
      * Dispatches a request frame immediately over the authenticated socket without waiting for its
      * reply (used for `send_prompt` when opening a new chat so long agent turns do not time out
@@ -151,11 +162,12 @@ class ChatSocket internal constructor(
         payload: JsonObject,
         commandId: String?,
         timeout: Duration = REPLY_TIMEOUT,
+        ordered: Boolean = false,
     ): ChatFrame.Reply {
         val socket = connection.webSocket
         val id = UUID.randomUUID().toString()
         val reply = CompletableDeferred<ChatFrame.Reply>()
-        pending[id] = reply
+        pending[id] = PendingReply(reply, commandId.takeIf { ordered })
         val frame = TroupeJson.encodeToString(ChatRequest.serializer(), ChatRequest(id, type, payload, commandId))
         if (!socket.send(frame)) {
             pending.remove(id)
@@ -177,7 +189,7 @@ class ChatSocket internal constructor(
     }
 
     private fun failPending() {
-        pending.values.forEach { it.completeExceptionally(ChatDisconnected()) }
+        pending.values.forEach { it.reply.completeExceptionally(ChatDisconnected()) }
         pending.clear()
     }
 
@@ -191,7 +203,10 @@ class ChatSocket internal constructor(
         override fun onMessage(webSocket: WebSocket, text: String) {
             _activity.tryEmit(Unit)
             when (val frame = parseChatFrame(text)) {
-                is ChatFrame.Reply -> pending[frame.id]?.complete(frame)
+                is ChatFrame.Reply -> if (current) pending[frame.id]?.let { request ->
+                    request.orderedCommandId?.let { _frames.tryEmit(frame.copy(commandId = it)) }
+                    request.reply.complete(frame)
+                } else Unit
                 is ChatFrame.EventsBatch -> if (current) frame.events.forEach { _frames.tryEmit(it) }
                 is ChatFrame.Event, is ChatFrame.Gap, is ChatFrame.Watch -> if (current) _frames.tryEmit(frame)
                 ChatFrame.Heartbeat, is ChatFrame.Unknown -> Unit

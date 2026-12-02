@@ -18,6 +18,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -26,34 +27,31 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.troupe.android.R
+import dev.troupe.android.agents.AgentProviderIcon
+import dev.troupe.android.chat.protocol.SessionControl
+import dev.troupe.android.chat.protocol.SessionControls
 import dev.troupe.android.core.theme.TroupeTheme
+import dev.troupe.android.core.ui.GlassRadius
 import dev.troupe.android.core.ui.SheetGroup
 import dev.troupe.android.core.ui.SheetRow
 import dev.troupe.android.core.ui.SheetRowDivider
-import dev.troupe.android.core.ui.SheetSearchField
-import dev.troupe.android.core.ui.TroupeButton
-import dev.troupe.android.core.ui.TroupeButtonVariant
-import dev.troupe.android.core.ui.TroupeIconButton
 import dev.troupe.android.core.ui.TroupeIcons
+import dev.troupe.android.core.ui.TroupeIconButton
 import dev.troupe.android.core.ui.TroupeMobileSheet
+import dev.troupe.android.core.ui.glass
+import dev.troupe.android.terminal.UiMessage
 import dev.troupe.android.workspace.AgentDescriptor
+import kotlinx.serialization.json.JsonPrimitive
 
-/**
- * 1:1 port of Troupe's Composer V2 (`docs/design/composer-v2-handoff.md` + `ChatInputBar.tsx`):
- * - Compact rounded-20 card (`card` fill, `0.5dp` `border`, subtle brand beam glow while running).
- * - 16sp input (40dp min -> 160dp max, scrolls inside).
- * - Controls row: `+` Add sheet (44dp) | Model/Agent pill | spacer | Blue emboss Send / Stop.
- */
 @Composable
 fun ComposerV2(
     draft: String,
@@ -70,55 +68,59 @@ fun ComposerV2(
     onCancel: () -> Unit,
     onOpenFiles: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
+    sessionControls: SessionControls = SessionControls(),
+    controlsNotice: UiMessage? = null,
+    updatingControl: String? = null,
+    onSetControl: ((SessionControl, JsonPrimitive) -> Unit)? = null,
+    settingsVisible: Boolean = false,
+    onOpenSettings: (() -> Unit)? = null,
+    onDismissSettings: (() -> Unit)? = null,
+    preparingSettings: Boolean = false,
+    preparationError: String? = null,
+    onRetryPreparation: (() -> Unit)? = null,
+    waitingForDecision: Boolean = false,
 ) {
     val palette = TroupeTheme.palette
     val typo = TroupeTheme.typography
     var showAddSheet by remember { mutableStateOf(false) }
-    var showModelSheet by remember { mutableStateOf(false) }
+    var showSettings by remember { mutableStateOf(false) }
 
-    val selectedAgent = agents.firstOrNull { it.id == selectedAgentId } ?: agents.firstOrNull()
+    val selectedAgent = agents.firstOrNull { it.id == selectedAgentId }
     val setUpAgents = onSetUpAgents
-    val canSend = enabled && draft.isNotBlank() && !turnRunning
+    val canSend = enabled && draft.isNotBlank() && !turnRunning && !preparingSettings && updatingControl == null
+    val canOpenSettings = onSelectAgent != null || selectedAgent != null || sessionControls.available.isNotEmpty() || sessionControls.usage != null
+    val launchSettings = {
+        showSettings = true
+        onOpenSettings?.invoke()
+        Unit
+    }
 
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 8.dp),
+            .padding(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 8.dp),
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(20.dp))
-                .background(palette.card)
-                .drawBehind {
-                    if (turnRunning) {
-                        // Subtle top beam glow matching composer-v2-handoff.md
-                        drawRect(
-                            brush = Brush.radialGradient(
-                                colors = listOf(palette.brand.copy(alpha = 0.22f), Color.Transparent),
-                                center = Offset(size.width / 2f, 0f),
-                                radius = size.width * 0.7f,
-                            ),
-                        )
-                    }
-                }
-                .border(0.5.dp, if (turnRunning) palette.brand.copy(alpha = 0.45f) else palette.border, RoundedCornerShape(20.dp))
-                .padding(start = 12.dp, end = 8.dp, top = 12.dp, bottom = 6.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+                .background(palette.card, RoundedCornerShape(18.dp))
+                .border(1.dp, palette.hairline, RoundedCornerShape(18.dp))
+                .padding(8.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            // Text area (16sp prevents zoom feel, grows smoothly 40dp..160dp)
+            // Prompt field (16sp keeps the keyboard from zooming, grows 48dp..160dp)
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(min = 40.dp, max = 160.dp)
-                    .padding(horizontal = 2.dp),
-                contentAlignment = Alignment.CenterStart,
+                    .heightIn(min = 48.dp, max = 160.dp)
+                    .padding(start = 10.dp, end = 10.dp, top = 10.dp),
+                contentAlignment = Alignment.TopStart,
             ) {
                 if (draft.isEmpty()) {
                     Text(
                         text = placeholder,
                         style = typo.bodyLarge,
-                        color = palette.mutedForeground,
+                        color = palette.muted,
                     )
                 }
                 BasicTextField(
@@ -126,101 +128,114 @@ fun ComposerV2(
                     onValueChange = onDraftChange,
                     enabled = enabled,
                     textStyle = typo.bodyLarge.copy(color = palette.foreground),
-                    cursorBrush = SolidColor(palette.brand),
+                    cursorBrush = SolidColor(palette.brandText),
                     maxLines = 6,
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
 
-            // Bottom action row: + | Model pill | spacer | Send/Stop
+            // Controls: + | agent pill | spacer | Send or Working… + Stop
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 TroupeIconButton(
                     icon = TroupeIcons.Plus,
                     contentDescription = stringResource(R.string.composer_add),
                     onClick = { showAddSheet = true },
                     enabled = enabled,
-                    size = 40.dp,
-                    iconSize = 18.dp,
+                    iconSize = 20.dp,
                     shape = RoundedCornerShape(10.dp),
-                    contentColor = palette.secondary,
+                    containerColor = palette.elevated,
                 )
 
-                // Model / Agent selector pill (interactive only when caller provides onSelectAgent)
-                val agentSelectable = onSelectAgent != null && enabled && (agents.isNotEmpty() || setUpAgents != null)
-                Row(
+                Box(
                     modifier = Modifier
-                        .heightIn(min = 36.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .then(
-                            if (agentSelectable) {
-                                Modifier.clickable(role = Role.Button) {
-                                    if (agents.isEmpty() && setUpAgents != null) setUpAgents() else showModelSheet = true
-                                }
-                            } else {
-                                Modifier
-                            },
-                        )
-                        .padding(horizontal = 12.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        .weight(1f)
+                        .heightIn(min = 44.dp),
+                    contentAlignment = Alignment.CenterStart,
                 ) {
-                    Icon(
-                        imageVector = TroupeIcons.Sparkles,
-                        contentDescription = null,
-                        tint = palette.brandText,
-                        modifier = Modifier.size(14.dp),
-                    )
-                    Text(
-                        text = selectedAgent?.name
-                            ?: stringResource(if (agentSelectable) R.string.agents_set_up else R.string.composer_default_agent),
-                        style = typo.labelMedium,
-                        color = palette.foreground,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    if (agentSelectable) {
-                        Icon(
-                            imageVector = TroupeIcons.ChevronDown,
-                            contentDescription = null,
-                            tint = palette.mutedForeground,
-                            modifier = Modifier.size(12.dp),
+                    Row(
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .height(36.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(palette.elevated)
+                            .then(
+                                if (canOpenSettings) {
+                                    Modifier.clickable(role = Role.Button, onClick = launchSettings)
+                                } else {
+                                    Modifier
+                                },
+                            )
+                            .padding(horizontal = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        AgentProviderIcon(selectedAgent?.providerId ?: selectedAgent?.configId, Modifier.size(15.dp), palette.secondary)
+                        Text(
+                            text = selectedAgent?.name
+                                ?: stringResource(if (onSelectAgent != null) R.string.agents_set_up else R.string.composer_default_agent),
+                            style = typo.labelLarge,
+                            color = palette.secondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
                         )
+                        if (canOpenSettings) {
+                            Icon(
+                                imageVector = TroupeIcons.ChevronDown,
+                                contentDescription = null,
+                                tint = palette.muted,
+                                modifier = Modifier.size(14.dp),
+                            )
+                        }
                     }
                 }
 
-                Spacer(modifier = Modifier.weight(1f))
-
+                if (canOpenSettings) {
+                    TroupeIconButton(
+                        icon = TroupeIcons.Sliders,
+                        contentDescription = stringResource(if (onSelectAgent != null) R.string.new_chat_settings else R.string.session_settings),
+                        onClick = launchSettings,
+                        iconSize = 18.dp,
+                    )
+                }
                 if (turnRunning) {
-                    TroupeButton(
+                    Text(
+                        text = stringResource(if (waitingForDecision) R.string.chat_agent_waiting else R.string.chat_agent_working),
+                        style = typo.bodySmall,
+                        color = if (waitingForDecision) palette.warning else palette.brandText,
+                        maxLines = 1,
+                    )
+                    val cancelDescription = stringResource(R.string.chat_cancel_turn_description)
+                    RoundAction(
                         onClick = onCancel,
-                        variant = TroupeButtonVariant.Secondary,
-                        minHeight = 36.dp,
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier.size(36.dp),
+                        enabled = true,
+                        description = cancelDescription,
+                        surface = Modifier.background(palette.foreground, CircleShape),
                     ) {
-                        Icon(
-                            imageVector = TroupeIcons.StopSquare,
-                            contentDescription = stringResource(R.string.chat_cancel_turn_description),
-                            modifier = Modifier.size(16.dp),
+                        // Filled stop square in the canvas color
+                        Box(
+                            Modifier
+                                .size(12.dp)
+                                .clip(RoundedCornerShape(2.dp))
+                                .background(palette.background),
                         )
                     }
                 } else {
-                    TroupeButton(
+                    RoundAction(
                         onClick = onSend,
-                        variant = TroupeButtonVariant.Composer,
                         enabled = canSend,
-                        minHeight = 36.dp,
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier.size(36.dp),
+                        description = stringResource(R.string.chat_send),
+                        surface = Modifier.background(if (canSend) palette.brand else palette.controlFill, CircleShape),
                     ) {
                         Icon(
                             imageVector = TroupeIcons.ArrowUp,
-                            contentDescription = stringResource(R.string.chat_send),
-                            modifier = Modifier.size(18.dp),
+                            contentDescription = null,
+                            tint = if (canSend) palette.brandForeground else palette.muted,
+                            modifier = Modifier.size(20.dp),
                         )
                     }
                 }
@@ -245,22 +260,51 @@ fun ComposerV2(
         )
     }
 
-    if (showModelSheet && onSelectAgent != null) {
-        MobileModelSheet(
+    if (showSettings || settingsVisible) {
+        SessionSettingsSheet(
+            agent = selectedAgent,
             agents = agents,
-            selectedAgentId = selectedAgent?.id,
-            onDismiss = { showModelSheet = false },
-            onSelect = { id ->
-                onSelectAgent(id)
-                showModelSheet = false
-            },
-            onSetUpAgents = setUpAgents?.let { open ->
-                {
-                    showModelSheet = false
-                    open()
-                }
-            },
+            controls = sessionControls,
+            enabled = enabled,
+            preparing = preparingSettings,
+            notice = controlsNotice,
+            preparationError = preparationError,
+            updatingControl = updatingControl,
+            onSelectAgent = onSelectAgent,
+            onSetUpAgents = setUpAgents,
+            onRetryPreparation = onRetryPreparation,
+            onSetControl = onSetControl,
+            onDismiss = { showSettings = false; onDismissSettings?.invoke() },
         )
+    }
+}
+
+/** 40dp round control drawn inside a 44dp touch target (Send, Stop). */
+@Composable
+private fun RoundAction(
+    onClick: () -> Unit,
+    enabled: Boolean,
+    description: String,
+    surface: Modifier,
+    content: @Composable () -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .size(44.dp)
+            .clip(CircleShape)
+            .semantics { contentDescription = description }
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(40.dp)
+                .clip(CircleShape)
+                .then(surface),
+            contentAlignment = Alignment.Center,
+        ) {
+            content()
+        }
     }
 }
 
@@ -277,56 +321,50 @@ private fun ComposerAddSheet(
         title = stringResource(R.string.composer_add_title),
         onDismiss = onDismiss,
     ) {
-        Column(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            // Attach tile row (1:1 ComposerAddSheet.tsx 76dp rounded-xl tiles)
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
+            AttachTile(
+                icon = TroupeIcons.FileText,
+                label = stringResource(R.string.composer_mention_file),
+                onClick = { onInsertTrigger("@") },
+                modifier = Modifier.weight(1f),
+            )
+            AttachTile(
+                icon = TroupeIcons.Wrench,
+                label = stringResource(R.string.composer_slash_command),
+                onClick = { onInsertTrigger("/") },
+                modifier = Modifier.weight(1f),
+            )
+            if (onOpenFiles != null) {
                 AttachTile(
-                    icon = TroupeIcons.FileText,
-                    label = stringResource(R.string.composer_mention_file),
-                    onClick = { onInsertTrigger("@") },
+                    icon = TroupeIcons.Folder,
+                    label = stringResource(R.string.shell_files),
+                    onClick = onOpenFiles,
                     modifier = Modifier.weight(1f),
                 )
-                AttachTile(
-                    icon = TroupeIcons.Wrench,
-                    label = stringResource(R.string.composer_slash_command),
-                    onClick = { onInsertTrigger("/") },
-                    modifier = Modifier.weight(1f),
-                )
-                if (onOpenFiles != null) {
-                    AttachTile(
-                        icon = TroupeIcons.Folder,
-                        label = stringResource(R.string.shell_files),
-                        onClick = onOpenFiles,
-                        modifier = Modifier.weight(1f),
-                    )
-                }
             }
+        }
 
-            SheetGroup {
-                SheetRow(
-                    title = stringResource(R.string.composer_mention_row),
-                    subtitle = stringResource(R.string.composer_mention_row_sub),
-                    leading = {
-                        Text("@", style = typo.titleMedium, color = palette.brandText)
-                    },
-                    onClick = { onInsertTrigger("@") },
-                )
-                SheetRowDivider()
-                SheetRow(
-                    title = stringResource(R.string.composer_commands_row),
-                    subtitle = stringResource(R.string.composer_commands_row_sub),
-                    leading = {
-                        Text("/", style = typo.titleMedium, color = palette.brandText)
-                    },
-                    onClick = { onInsertTrigger("/") },
-                )
-            }
+        SheetGroup {
+            SheetRow(
+                title = stringResource(R.string.composer_mention_row),
+                subtitle = stringResource(R.string.composer_mention_row_sub),
+                leading = {
+                    Text("@", style = typo.titleMedium, color = palette.brandText)
+                },
+                onClick = { onInsertTrigger("@") },
+            )
+            SheetRowDivider(hasIcon = true)
+            SheetRow(
+                title = stringResource(R.string.composer_commands_row),
+                subtitle = stringResource(R.string.composer_commands_row_sub),
+                leading = {
+                    Text("/", style = typo.titleMedium, color = palette.brandText)
+                },
+                onClick = { onInsertTrigger("/") },
+            )
         }
     }
 }
@@ -343,9 +381,7 @@ private fun AttachTile(
     Column(
         modifier = modifier
             .height(76.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .background(palette.mutedSurface)
-            .border(0.5.dp, palette.popoverEdge, RoundedCornerShape(12.dp))
+            .glass(GlassRadius.Row)
             .clickable(role = Role.Button, onClick = onClick)
             .padding(8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -353,64 +389,5 @@ private fun AttachTile(
     ) {
         Icon(imageVector = icon, contentDescription = null, tint = palette.foreground, modifier = Modifier.size(18.dp))
         Text(text = label, style = typo.labelLarge, color = palette.foreground, maxLines = 1, overflow = TextOverflow.Ellipsis)
-    }
-}
-
-@Composable
-private fun MobileModelSheet(
-    agents: List<AgentDescriptor>,
-    selectedAgentId: String?,
-    onDismiss: () -> Unit,
-    onSelect: (String) -> Unit,
-    onSetUpAgents: (() -> Unit)? = null,
-) {
-    val palette = TroupeTheme.palette
-    var query by remember { mutableStateOf("") }
-    val filtered = agents.filter {
-        query.isBlank() || it.name.contains(query, ignoreCase = true)
-    }
-
-    TroupeMobileSheet(
-        title = stringResource(R.string.composer_choose_agent),
-        onDismiss = onDismiss,
-    ) {
-        Column(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            if (agents.size >= 6) {
-                SheetSearchField(
-                    value = query,
-                    onValueChange = { query = it },
-                    placeholder = stringResource(R.string.composer_search_agents),
-                )
-            }
-            SheetGroup {
-                filtered.forEachIndexed { idx, agent ->
-                    if (idx > 0) SheetRowDivider()
-                    SheetRow(
-                        title = agent.name,
-                        picked = agent.id == selectedAgentId,
-                        leading = {
-                            Icon(
-                                imageVector = TroupeIcons.Bot,
-                                contentDescription = null,
-                                tint = if (agent.id == selectedAgentId) palette.brandText else palette.mutedForeground,
-                                modifier = Modifier.size(18.dp),
-                            )
-                        },
-                        onClick = { onSelect(agent.id) },
-                    )
-                }
-            }
-            if (onSetUpAgents != null) {
-                TroupeButton(
-                    text = stringResource(R.string.agents_set_up),
-                    variant = TroupeButtonVariant.Secondary,
-                    onClick = onSetUpAgents,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-        }
     }
 }

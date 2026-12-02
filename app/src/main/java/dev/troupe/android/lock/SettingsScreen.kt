@@ -1,18 +1,16 @@
 package dev.troupe.android.lock
 
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -26,7 +24,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Slider
@@ -44,21 +41,28 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.troupe.android.R
 import dev.troupe.android.core.theme.AppearanceMode
 import dev.troupe.android.core.theme.BundledThemes
+import dev.troupe.android.core.theme.MonoFamily
 import dev.troupe.android.core.theme.TroupeTheme
 import dev.troupe.android.core.ui.SheetGroup
 import dev.troupe.android.core.ui.SheetRow
 import dev.troupe.android.core.ui.SheetRowDivider
 import dev.troupe.android.core.ui.TroupeButton
 import dev.troupe.android.core.ui.TroupeButtonVariant
-import dev.troupe.android.core.ui.TroupeIconButton
 import dev.troupe.android.core.ui.TroupeIcons
+import dev.troupe.android.servers.EditServerSheet
+import dev.troupe.android.servers.PairedServer
+import dev.troupe.android.shell.WorkspaceActionDock
+import dev.troupe.android.shell.WorkspacePageHeader
 import dev.troupe.android.shell.WorkspaceShellViewModel
 import kotlinx.coroutines.launch
 
@@ -87,7 +91,6 @@ fun SettingsScreen(
     shellViewModel: WorkspaceShellViewModel = hiltViewModel(),
 ) {
     val palette = TroupeTheme.palette
-    val typo = TroupeTheme.typography
     var section by remember { mutableStateOf<SettingsSection?>(null) }
 
     val title = when (section) {
@@ -96,8 +99,18 @@ fun SettingsScreen(
         SettingsSection.Security -> stringResource(R.string.settings_cat_security)
         SettingsSection.Terminal -> stringResource(R.string.settings_cat_terminal)
         SettingsSection.Notifications -> stringResource(R.string.settings_cat_notifications)
-        SettingsSection.Servers -> stringResource(R.string.servers_title)
+        SettingsSection.Servers -> stringResource(R.string.projects_paired_servers)
     }
+
+    val icon = when (section) {
+        null -> TroupeIcons.Settings
+        SettingsSection.Appearance -> TroupeIcons.Sparkles
+        SettingsSection.Terminal -> TroupeIcons.Terminal
+        SettingsSection.Notifications -> TroupeIcons.MessageSquare
+        SettingsSection.Security -> TroupeIcons.Lock
+        SettingsSection.Servers -> TroupeIcons.Server
+    }
+    BackHandler(enabled = section != null) { section = null }
 
     Column(
         modifier = Modifier
@@ -106,24 +119,12 @@ fun SettingsScreen(
             .statusBarsPadding()
             .navigationBarsPadding(),
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(52.dp)
-                .padding(horizontal = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            TroupeIconButton(
-                icon = TroupeIcons.ChevronLeft,
-                contentDescription = stringResource(R.string.action_back),
-                onClick = {
-                    if (section != null) section = null else onBack()
-                },
-            )
-            Text(text = title, style = typo.titleMedium, color = palette.foreground)
-        }
-        HorizontalDivider(color = palette.hairline, thickness = 0.5.dp)
+        WorkspacePageHeader(
+            title = title,
+            icon = icon,
+            subtitle = stringResource(if (section == null) R.string.settings_app_scope else R.string.settings_title),
+            onBack = { if (section != null) section = null else onBack() },
+        )
 
         Column(
             modifier = Modifier
@@ -144,11 +145,19 @@ fun SettingsScreen(
                 SettingsSection.Notifications -> NotificationSettingsDetail(shellViewModel)
                 SettingsSection.Servers -> ServersSettingsDetail(
                     shellViewModel = shellViewModel,
-                    onAddServer = onAddServer,
                     onReconfigureServer = onReconfigureServer,
                 )
             }
-            Spacer(modifier = Modifier.height(16.dp))
+        }
+        if (section == SettingsSection.Servers) {
+            WorkspaceActionDock {
+                TroupeButton(
+                    text = stringResource(R.string.servers_pair_action),
+                    icon = TroupeIcons.Plus,
+                    onClick = onAddServer,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
         }
     }
 }
@@ -158,49 +167,48 @@ private fun SettingsCategoryList(
     shellViewModel: WorkspaceShellViewModel,
     onSelect: (SettingsSection) -> Unit,
 ) {
-    val palette = TroupeTheme.palette
     val settings by shellViewModel.appSettings.settings.collectAsStateWithLifecycle()
     val shellState by shellViewModel.session.state.collectAsStateWithLifecycle()
     val themeName = BundledThemes.byId(settings.colorTheme).name
 
-    SheetGroup {
+    SheetGroup(label = stringResource(R.string.settings_title)) {
         SheetRow(
             title = stringResource(R.string.settings_cat_appearance),
             subtitle = "$themeName · ${settings.appearanceMode.replaceFirstChar { it.uppercase() }}",
-            leading = { Icon(TroupeIcons.Sparkles, contentDescription = null, tint = palette.brandText, modifier = Modifier.size(18.dp)) },
-            trailing = { Icon(TroupeIcons.ChevronRight, contentDescription = null, tint = palette.mutedForeground, modifier = Modifier.size(16.dp)) },
+            leading = { Icon(TroupeIcons.Sparkles, contentDescription = null, modifier = Modifier.size(18.dp)) },
+            showChevron = true,
             onClick = { onSelect(SettingsSection.Appearance) },
         )
         SheetRowDivider()
         SheetRow(
             title = stringResource(R.string.settings_cat_terminal),
             subtitle = "${settings.terminalFontSize} px",
-            leading = { Icon(TroupeIcons.Terminal, contentDescription = null, tint = palette.foreground, modifier = Modifier.size(18.dp)) },
-            trailing = { Icon(TroupeIcons.ChevronRight, contentDescription = null, tint = palette.mutedForeground, modifier = Modifier.size(16.dp)) },
+            leading = { Icon(TroupeIcons.Terminal, contentDescription = null, modifier = Modifier.size(18.dp)) },
+            showChevron = true,
             onClick = { onSelect(SettingsSection.Terminal) },
         )
         SheetRowDivider()
         SheetRow(
             title = stringResource(R.string.settings_cat_notifications),
             subtitle = stringResource(R.string.settings_cat_notifications_sub),
-            leading = { Icon(TroupeIcons.MessageSquare, contentDescription = null, tint = palette.foreground, modifier = Modifier.size(18.dp)) },
-            trailing = { Icon(TroupeIcons.ChevronRight, contentDescription = null, tint = palette.mutedForeground, modifier = Modifier.size(16.dp)) },
+            leading = { Icon(TroupeIcons.MessageSquare, contentDescription = null, modifier = Modifier.size(18.dp)) },
+            showChevron = true,
             onClick = { onSelect(SettingsSection.Notifications) },
         )
         SheetRowDivider()
         SheetRow(
             title = stringResource(R.string.settings_cat_security),
             subtitle = stringResource(R.string.settings_lock),
-            leading = { Icon(TroupeIcons.Shield, contentDescription = null, tint = palette.foreground, modifier = Modifier.size(18.dp)) },
-            trailing = { Icon(TroupeIcons.ChevronRight, contentDescription = null, tint = palette.mutedForeground, modifier = Modifier.size(16.dp)) },
+            leading = { Icon(TroupeIcons.Lock, contentDescription = null, modifier = Modifier.size(18.dp)) },
+            showChevron = true,
             onClick = { onSelect(SettingsSection.Security) },
         )
         SheetRowDivider()
         SheetRow(
-            title = stringResource(R.string.servers_title),
+            title = stringResource(R.string.projects_paired_servers),
             subtitle = shellState.activeServer?.name ?: stringResource(R.string.servers_empty_title),
-            leading = { Icon(TroupeIcons.Server, contentDescription = null, tint = palette.foreground, modifier = Modifier.size(18.dp)) },
-            trailing = { Icon(TroupeIcons.ChevronRight, contentDescription = null, tint = palette.mutedForeground, modifier = Modifier.size(16.dp)) },
+            leading = { Icon(TroupeIcons.Server, contentDescription = null, modifier = Modifier.size(18.dp)) },
+            showChevron = true,
             onClick = { onSelect(SettingsSection.Servers) },
         )
     }
@@ -214,13 +222,8 @@ private fun AppearanceSettingsDetail(shellViewModel: WorkspaceShellViewModel) {
     val settings by shellViewModel.appSettings.settings.collectAsStateWithLifecycle()
     val currentTheme = BundledThemes.byId(settings.colorTheme)
 
-    Text(
-        text = stringResource(R.string.settings_appearance_mode),
-        style = typo.labelMedium,
-        color = palette.mutedForeground,
-    )
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().selectableGroup(),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         AppearanceMode.entries.forEach { mode ->
@@ -231,25 +234,19 @@ private fun AppearanceSettingsDetail(shellViewModel: WorkspaceShellViewModel) {
                 onClick = {
                     shellViewModel.appSettings.update(scope) { it.copy(appearanceMode = mode.wireValue) }
                 },
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f).semantics { this.selected = selected },
             )
         }
     }
 
-    Text(
-        text = stringResource(R.string.settings_color_theme),
-        style = typo.labelMedium,
-        color = palette.mutedForeground,
-    )
-
-    SheetGroup {
+    SheetGroup(label = stringResource(R.string.settings_color_theme)) {
         BundledThemes.families.forEachIndexed { idx, family ->
             if (idx > 0) SheetRowDivider()
             val preview = BundledThemes.byId(if (palette.isDark) family.darkThemeId else family.lightThemeId)
             val isPicked = currentTheme.familyId == family.familyId
             SheetRow(
                 title = family.name,
-                picked = isPicked,
+                selected = isPicked,
                 leading = {
                     Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                         Box(
@@ -278,6 +275,15 @@ private fun AppearanceSettingsDetail(shellViewModel: WorkspaceShellViewModel) {
             )
         }
     }
+    SheetGroup(label = stringResource(R.string.settings_theme_preview)) {
+        Text(
+            stringResource(R.string.settings_theme_preview_body),
+            style = typo.bodySmall,
+            color = palette.mutedForeground,
+            modifier = Modifier.padding(vertical = 10.dp),
+        )
+    }
+
 }
 
 @Composable
@@ -308,6 +314,17 @@ private fun TerminalSettingsDetail(shellViewModel: WorkspaceShellViewModel) {
             valueRange = 10f..22f,
             steps = 11,
         )
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(palette.card, RoundedCornerShape(12.dp))
+            .padding(12.dp),
+    ) {
+        val previewStyle = typo.bodySmall.copy(fontFamily = MonoFamily, fontSize = settings.terminalFontSize.sp)
+        Text(stringResource(R.string.settings_terminal_preview_prompt), style = previewStyle, color = palette.brandText)
+        Text(stringResource(R.string.settings_terminal_preview_command), style = previewStyle, color = palette.foreground)
     }
 
     SettingsToggleRow(
@@ -355,45 +372,21 @@ private fun SecuritySettingsDetail(lockViewModel: LockViewModel) {
     val palette = TroupeTheme.palette
     val typo = TroupeTheme.typography
 
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(palette.card)
-            .border(0.5.dp, palette.border, RoundedCornerShape(12.dp))
-            .heightIn(min = 64.dp)
-            .toggleable(
-                value = state.enabled,
-                enabled = available || state.enabled,
-                role = Role.Switch,
-                onValueChange = { lockViewModel.setEnabled(it, authenticator) },
-            )
-            .padding(horizontal = 14.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(Modifier.weight(1f).padding(end = 12.dp)) {
-            Text(stringResource(R.string.settings_lock), style = typo.titleSmall, color = palette.foreground)
-            Text(
-                stringResource(
-                    when (availability) {
-                        LockAvailability.Available -> R.string.settings_lock_body
-                        LockAvailability.NoScreenLock -> R.string.settings_lock_no_screen_lock
-                        LockAvailability.Unsupported -> R.string.settings_lock_unsupported
-                    },
-                ),
-                style = typo.bodySmall,
-                color = palette.mutedForeground,
-            )
-        }
-        Switch(checked = state.enabled, onCheckedChange = null, enabled = available || state.enabled)
-    }
-
-    Text(
-        text = stringResource(R.string.settings_lock_delay),
-        style = typo.labelMedium,
-        color = palette.mutedForeground,
+    SettingsToggleRow(
+        title = stringResource(R.string.settings_lock),
+        subtitle = stringResource(
+            when (availability) {
+                LockAvailability.Available -> R.string.settings_lock_body
+                LockAvailability.NoScreenLock -> R.string.settings_lock_no_screen_lock
+                LockAvailability.Unsupported -> R.string.settings_lock_unsupported
+            },
+        ),
+        checked = state.enabled,
+        enabled = available || state.enabled,
+        onCheckedChange = { lockViewModel.setEnabled(it, authenticator) },
     )
-    SheetGroup(modifier = Modifier.selectableGroup()) {
+
+    SheetGroup(label = stringResource(R.string.settings_lock_delay), modifier = Modifier.selectableGroup()) {
         LockDelay.entries.forEachIndexed { idx, delay ->
             if (idx > 0) SheetRowDivider()
             Row(
@@ -430,14 +423,32 @@ private fun SecuritySettingsDetail(lockViewModel: LockViewModel) {
 @Composable
 private fun ServersSettingsDetail(
     shellViewModel: WorkspaceShellViewModel,
-    onAddServer: () -> Unit,
     onReconfigureServer: (serverId: String) -> Unit,
 ) {
     val palette = TroupeTheme.palette
     val typo = TroupeTheme.typography
     val scope = rememberCoroutineScope()
     val state by shellViewModel.session.state.collectAsStateWithLifecycle()
-    var pendingRemoveServer by remember { mutableStateOf<dev.troupe.android.servers.PairedServer?>(null) }
+    var pendingRemoveServer by remember { mutableStateOf<PairedServer?>(null) }
+    var editingServerId by remember { mutableStateOf<String?>(null) }
+
+    state.servers.firstOrNull { it.id == editingServerId }?.let { server ->
+        EditServerSheet(
+            server = server,
+            onSave = { name, stayConnected ->
+                editingServerId = null
+                scope.launch {
+                    shellViewModel.repository.rename(server.id, name.trim())
+                    shellViewModel.repository.setStayConnected(server.id, stayConnected)
+                }
+            },
+            onRemove = {
+                editingServerId = null
+                pendingRemoveServer = server
+            },
+            onDismiss = { editingServerId = null },
+        )
+    }
 
     pendingRemoveServer?.let { target ->
         AlertDialog(
@@ -465,78 +476,66 @@ private fun ServersSettingsDetail(
         )
     }
 
-    state.servers.forEach { server ->
-        val isActive = server.id == state.activeServer?.id
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(12.dp))
-                .background(palette.card)
-                .border(0.5.dp, if (isActive) palette.brandText.copy(alpha = 0.5f) else palette.border, RoundedCornerShape(12.dp))
-                .padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Icon(TroupeIcons.Server, contentDescription = null, tint = if (isActive) palette.brandText else palette.mutedForeground, modifier = Modifier.size(18.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(server.name, style = typo.titleSmall, color = palette.foreground)
-                    Text(server.address.baseUrl.toString(), style = typo.bodySmall, color = palette.mutedForeground)
-                }
-                if (!isActive) {
-                    TroupeButton(
-                        text = stringResource(R.string.connect_submit),
-                        variant = TroupeButtonVariant.Secondary,
-                        minHeight = 34.dp,
-                        onClick = { shellViewModel.session.selectServer(server.id) },
-                    )
-                }
-            }
-
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 48.dp)
-                    .toggleable(
-                        value = server.stayConnected,
-                        role = Role.Switch,
-                        onValueChange = { checked ->
-                            scope.launch { shellViewModel.repository.setStayConnected(server.id, checked) }
-                        },
-                    ),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Text(stringResource(R.string.servers_stay_connected), style = typo.bodySmall, color = palette.secondary)
-                Switch(
-                    checked = server.stayConnected,
-                    onCheckedChange = null,
-                )
-            }
-
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                TroupeButton(
-                    text = stringResource(R.string.setup_reconfigure_title),
-                    variant = TroupeButtonVariant.Outline,
-                    minHeight = 36.dp,
-                    onClick = { onReconfigureServer(server.id) },
-                    modifier = Modifier.weight(1f),
-                )
-                TroupeButton(
-                    text = stringResource(R.string.servers_remove),
-                    variant = TroupeButtonVariant.Destructive,
-                    minHeight = 36.dp,
-                    onClick = { pendingRemoveServer = server },
+    var selectedServerId by remember { mutableStateOf<String?>(null) }
+    val selectedServer = state.servers.firstOrNull { it.id == selectedServerId } ?: state.activeServer
+    if (state.servers.isEmpty()) {
+        Text(stringResource(R.string.servers_empty_body), style = typo.bodyMedium, color = palette.mutedForeground)
+    } else {
+        SheetGroup(label = stringResource(R.string.projects_paired_servers)) {
+            state.servers.forEachIndexed { index, server ->
+                if (index > 0) SheetRowDivider()
+                SheetRow(
+                    title = server.name,
+                    subtitle = server.address.baseUrl.toString(),
+                    selected = server.id == selectedServer?.id,
+                    leading = { Icon(TroupeIcons.Server, contentDescription = null) },
+                    onClick = { selectedServerId = server.id },
                 )
             }
         }
     }
 
-    TroupeButton(
-        text = stringResource(R.string.servers_pair_action),
-        icon = TroupeIcons.Plus,
-        onClick = onAddServer,
-        modifier = Modifier.fillMaxWidth(),
-    )
+    if (selectedServer != null) {
+        SheetGroup(label = selectedServer.name) {
+            if (selectedServer.id != state.activeServer?.id) {
+                SheetRow(
+                    title = stringResource(R.string.connect_submit),
+                    leading = { Icon(TroupeIcons.Link, contentDescription = null) },
+                    onClick = { shellViewModel.session.selectServer(selectedServer.id) },
+                )
+                SheetRowDivider()
+            }
+            SettingsToggleRow(
+                title = stringResource(R.string.servers_stay_connected),
+                checked = selectedServer.stayConnected,
+                onCheckedChange = { checked ->
+                    scope.launch { shellViewModel.repository.setStayConnected(selectedServer.id, checked) }
+                },
+            )
+            SheetRowDivider()
+            SheetRow(
+                title = stringResource(R.string.servers_edit),
+                leading = { Icon(TroupeIcons.Edit, contentDescription = null) },
+                showChevron = true,
+                onClick = { editingServerId = selectedServer.id },
+            )
+            SheetRowDivider()
+            SheetRow(
+                title = stringResource(R.string.setup_reconfigure_title),
+                leading = { Icon(TroupeIcons.Settings, contentDescription = null) },
+                showChevron = true,
+                onClick = { onReconfigureServer(selectedServer.id) },
+            )
+            SheetRowDivider()
+            SheetRow(
+                title = stringResource(R.string.servers_remove),
+                subtitle = stringResource(R.string.servers_remove_body),
+                leading = { Icon(TroupeIcons.Trash, contentDescription = null) },
+                destructive = true,
+                onClick = { pendingRemoveServer = selectedServer },
+            )
+        }
+    }
 }
 
 @Composable
@@ -544,21 +543,26 @@ private fun SettingsToggleRow(
     title: String,
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
+    subtitle: String? = null,
+    enabled: Boolean = true,
 ) {
     val palette = TroupeTheme.palette
     val typo = TroupeTheme.typography
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(palette.card)
-            .border(0.5.dp, palette.border, RoundedCornerShape(12.dp))
-            .clickable { onCheckedChange(!checked) }
-            .padding(horizontal = 14.dp, vertical = 12.dp),
+            .heightIn(min = 56.dp)
+            .toggleable(value = checked, enabled = enabled, role = Role.Switch, onValueChange = onCheckedChange)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text(text = title, style = typo.bodyMedium, color = palette.foreground, modifier = Modifier.weight(1f))
-        Switch(checked = checked, onCheckedChange = onCheckedChange)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(text = title, style = typo.titleSmall, color = palette.foreground)
+            if (subtitle != null) {
+                Text(subtitle, style = typo.bodySmall, color = palette.mutedForeground)
+            }
+        }
+        Switch(checked = checked, onCheckedChange = null, enabled = enabled)
     }
 }

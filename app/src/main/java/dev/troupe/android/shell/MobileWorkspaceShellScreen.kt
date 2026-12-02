@@ -96,6 +96,8 @@ fun MobileWorkspaceShellScreen(
     var snapshotsSheetOpen by remember { mutableStateOf(false) }
     var paletteSheetOpen by remember { mutableStateOf(false) }
     var agentsSheetOpen by remember { mutableStateOf(false) }
+    // An Automations detail or run draws its own back header in place of the shell's.
+    var automationsOwnHeader by remember { mutableStateOf(false) }
     // With no Project, "New chat" opens the launcher as a quick chat instead of the empty state.
     var quickLauncher by rememberSaveable { mutableStateOf(false) }
     val scope = viewModel.viewModelScope
@@ -176,6 +178,7 @@ fun MobileWorkspaceShellScreen(
     }
 
     val activeTab = state.workspace.activeTab
+    var sessionSettingsOpen by remember(server?.id, activeTab?.id) { mutableStateOf(false) }
     val showLauncher = activeProject != null || quickLauncher
     // "New chat" starts in the Project when there is one; the drawer's "+" under Quick chats never does.
     val newChat = {
@@ -187,12 +190,16 @@ fun MobileWorkspaceShellScreen(
         viewModel.session.startNewChat()
     }
     val launcherProject = activeProject.takeUnless { quickLauncher }
-    val activeQuickChat = (activeTab as? WorkspaceTab.AgentChat)?.let { tab ->
-        state.sessions.firstOrNull { it.sessionId == tab.sessionId }?.isQuick
-    } ?: (activeTab == null && quickLauncher)
+    val activeSession = (activeTab as? WorkspaceTab.AgentChat)?.let { tab ->
+        state.sessions.firstOrNull { it.sessionId == tab.sessionId }
+    }
+    val activeQuickChat = activeSession?.isQuick ?: (activeTab == null && quickLauncher)
     val uriHandler = androidx.compose.ui.platform.LocalUriHandler.current
     val isTerminal = activeTab is WorkspaceTab.Terminal
-    val activeCwd = state.activeWorktreePath ?: activeProject?.path
+    val launcherCwd = state.activeWorktreePath ?: activeProject?.path
+    val activeCwd = if (activeSession != null && !activeQuickChat) {
+        activeSession.worktreePath?.takeIf { it.isNotBlank() } ?: activeProject?.path
+    } else launcherCwd
 
     val headerTitle = when (activeTab) {
         is WorkspaceTab.AgentChat -> activeTab.title?.takeIf { it.isNotBlank() }
@@ -209,14 +216,16 @@ fun MobileWorkspaceShellScreen(
         else -> stringResource(if (launcherProject == null && showLauncher) R.string.shell_new_chat else R.string.app_name)
     }
 
-    // Troupe's `describeProjectSubtitle`: the Project, plus the worktree folder when in one.
+    val headerWorktree = activeSession?.worktreeBranch ?: activeCwd
+        ?.takeUnless { it == activeProject?.path }
+        ?.trimEnd('/', '\\')?.substringAfterLast('/')?.substringAfterLast('\\')
     val headerSubtitle = when {
         activeQuickChat -> stringResource(R.string.shell_quick_chat)
         activeProject == null -> stringResource(R.string.shell_no_project)
-        activeCwd != null && activeProject.path != null && activeCwd != activeProject.path ->
-            "${activeProject.name} · ${activeCwd.trimEnd('/').substringAfterLast('/')}"
+        !headerWorktree.isNullOrBlank() -> "${activeProject.name} / $headerWorktree"
         else -> activeProject.name
     }
+    val projectScopeLabel = if (activeQuickChat) activeProject?.name else headerSubtitle
 
     Box(
         modifier = Modifier
@@ -226,17 +235,25 @@ fun MobileWorkspaceShellScreen(
             .navigationBarsPadding(),
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
-            MobileShellHeader(
+            if (!(activeTab is WorkspaceTab.Automations && automationsOwnHeader)) MobileShellHeader(
                 title = headerTitle,
                 subtitle = headerSubtitle,
-                attentionCount = state.otherAttentionCount(),
+                contextIcon = when (activeTab) {
+                    is WorkspaceTab.AgentChat, is WorkspaceTab.GitHistory -> TroupeIcons.GitBranch
+                    is WorkspaceTab.Terminal -> TroupeIcons.Terminal
+                    is WorkspaceTab.Editor -> TroupeIcons.FileCode
+                    is WorkspaceTab.GithubItem -> TroupeIcons.Github
+                    is WorkspaceTab.Automations -> TroupeIcons.CalendarClock
+                    else -> TroupeIcons.Folder
+                },
+                attentionCount = (state.attentionItems.map { it.sessionId } +
+                    state.sessionStates.filterValues { it == dev.troupe.android.workspace.SessionLiveState.NeedsYou }.keys).distinct().size,
                 isTerminal = isTerminal,
-                canNewChat = !state.viewOnly,
                 connectionState = state.connectionState,
                 viewOnly = state.viewOnly,
                 onOpenDrawer = {
-                    val initial = activeTab.mobileSection()
-                    drawerSectionOverride = null
+                    val initial = drawerSectionOverride ?: activeTab.mobileSection()
+                    drawerSectionOverride = initial
                     drawerCurrentSection = initial
                     drawerOpen = true
                 },
@@ -249,8 +266,6 @@ fun MobileWorkspaceShellScreen(
                     projectSheetOnRoot = true
                     projectSheetOpen = true
                 },
-                onNewChat = newChat,
-                onNewTerminal = { viewModel.session.spawnTerminal() },
                 onOpenMore = { moreSheetOpen = true },
                 onRetryConnection = viewModel.session::retryConnection,
             )
@@ -278,6 +293,8 @@ fun MobileWorkspaceShellScreen(
                             viewOnlyRegistry = viewModel.viewOnlyRegistry,
                             onOpenGitChanges = if (activeCwd != null) ({ gitSheetOpen = true }) else null,
                             onOpenFiles = if (activeCwd != null) ({ filesSheetOpen = true }) else null,
+                            settingsVisible = sessionSettingsOpen,
+                            onDismissSettings = { sessionSettingsOpen = false },
                         )
                     }
                     activeTab is WorkspaceTab.Terminal -> {
@@ -287,6 +304,8 @@ fun MobileWorkspaceShellScreen(
                             fontSizePx = settings.terminalFontSize,
                             connections = viewModel.terminalConnections,
                             cursors = viewModel.terminalCursors,
+                            serverName = server.name,
+                            shell = state.terminals.firstOrNull { it.id == activeTab.terminalId }?.shell,
                             onMetadataChanged = { cwd, branch, _ ->
                                 viewModel.session.updateTerminalMetadata(activeTab.terminalId, cwd, branch)
                             },
@@ -323,7 +342,12 @@ fun MobileWorkspaceShellScreen(
                     }
                     activeTab is WorkspaceTab.Automations -> {
                         // The full-screen drawer is drawn over the tab without pausing it.
-                        AutomationsScreen(projectId = activeTab.projectId, viewOnly = state.viewOnly, covered = drawerOpen)
+                        AutomationsScreen(
+                            projectId = activeTab.projectId,
+                            viewOnly = state.viewOnly,
+                            covered = drawerOpen,
+                            onOwnHeader = { automationsOwnHeader = it },
+                        )
                     }
                     !showLauncher -> {
                         NoProjectsView(
@@ -338,7 +362,7 @@ fun MobileWorkspaceShellScreen(
                         ChatStartView(
                             server = server,
                             project = launcherProject,
-                            activeWorktreePath = activeCwd.takeIf { launcherProject != null },
+                            activeWorktreePath = launcherCwd.takeIf { launcherProject != null },
                             agentSetup = state.agentSetup,
                             viewOnly = state.viewOnly,
                             connection = viewModel.session.currentConnection(),
@@ -350,6 +374,9 @@ fun MobileWorkspaceShellScreen(
                             onSetUpAgents = { agentsSheetOpen = true },
                             onSessionCreated = { sid, title -> viewModel.session.openChat(sid, title) },
                             onOpenFiles = if (activeCwd != null) ({ filesSheetOpen = true }) else null,
+                            settingsVisible = sessionSettingsOpen,
+                            onDismissSettings = { sessionSettingsOpen = false },
+                            onWriteRefusal = { viewModel.viewOnlyRegistry.onRefusal(server.id, it) },
                         )
                     }
                 }
@@ -444,7 +471,7 @@ fun MobileWorkspaceShellScreen(
                         viewModel.session.openTab(WorkspaceTab.Automations(WorkspaceTabIds.automations(activeProject.id), activeProject.id))
                     }
                 },
-                onSectionChanged = { drawerCurrentSection = it },
+                onSectionChanged = { drawerCurrentSection = it; drawerSectionOverride = it },
             )
         }
     }
@@ -498,6 +525,9 @@ fun MobileWorkspaceShellScreen(
                 onReloadChat = if (activeTab is WorkspaceTab.AgentChat) {
                     { viewModel.session.openChat(activeTab.sessionId, activeTab.title) }
                 } else null,
+                onOpenSessionSettings = if (activeTab is WorkspaceTab.AgentChat || activeTab == null && showLauncher) {
+                    { sessionSettingsOpen = true }
+                } else null,
                 onCloseTab = activeTab?.let { tab -> { viewModel.session.closeTab(tab.id) } },
             )
         }
@@ -511,6 +541,7 @@ fun MobileWorkspaceShellScreen(
             gitApi = viewModel.gitApi,
             tokenProvider = viewModel.session::currentToken,
             onDismiss = { gitSheetOpen = false },
+            scopeLabel = projectScopeLabel,
         )
     }
 
@@ -522,6 +553,7 @@ fun MobileWorkspaceShellScreen(
             filesApi = viewModel.filesApi,
             tokenProvider = viewModel.session::currentToken,
             onDismiss = { filesSheetOpen = false },
+            scopeLabel = projectScopeLabel,
             onOpenFile = { path ->
                 viewModel.session.openTab(WorkspaceTab.Editor(WorkspaceTabIds.editor(path), path))
             },
@@ -531,6 +563,7 @@ fun MobileWorkspaceShellScreen(
     if (snapshotsSheetOpen && activeProject != null) {
         SnapshotsSheet(
             projectId = activeProject.id,
+            projectName = activeProject.name,
             terminals = state.terminals,
             storeClient = viewModel.session.currentStoreClient(),
             viewOnly = state.viewOnly,

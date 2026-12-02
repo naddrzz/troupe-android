@@ -7,10 +7,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -42,10 +40,11 @@ import dev.troupe.android.R
 import dev.troupe.android.core.theme.TroupeTheme
 import dev.troupe.android.core.ui.TroupeButton
 import dev.troupe.android.core.ui.TroupeButtonVariant
-import dev.troupe.android.core.ui.TroupeIconButton
 import dev.troupe.android.core.ui.TroupeIcons
 import dev.troupe.android.core.ui.TroupeMark
 import dev.troupe.android.core.ui.TroupeSpinner
+import dev.troupe.android.shell.WorkspaceActionDock
+import dev.troupe.android.shell.WorkspacePageHeader
 
 /**
  * Full-screen first-run server setup wizard (mode = Setup) and server reconfigure view
@@ -73,28 +72,17 @@ fun ServerSetupWizardScreen(
             .navigationBarsPadding()
             .imePadding(),
     ) {
-        // Header bar
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(52.dp)
-                .padding(horizontal = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            TroupeIconButton(
-                icon = TroupeIcons.ChevronLeft,
-                contentDescription = stringResource(R.string.action_back),
-                onClick = onBack,
-            )
-            Text(
-                text = stringResource(
-                    if (ui.mode == SetupWizardMode.Setup) R.string.setup_title else R.string.setup_reconfigure_title,
-                ),
-                style = typo.titleMedium,
-                color = palette.foreground,
-            )
-        }
+        WorkspacePageHeader(
+            title = stringResource(
+                when {
+                    ui.needsSetupToken -> R.string.setup_token_title
+                    ui.mode == SetupWizardMode.Setup -> R.string.setup_title
+                    else -> R.string.setup_reconfigure_title
+                },
+            ),
+            icon = if (ui.needsSetupToken) TroupeIcons.Key else TroupeIcons.Settings,
+            onBack = onBack,
+        )
 
         Box(
             modifier = Modifier
@@ -166,43 +154,48 @@ private fun SetupTokenEntry(
     // Never rememberSaveable for tokens.
     var tokenInput by remember { mutableStateOf("") }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(20.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
-    ) {
-        TroupeMark(modifier = Modifier.size(32.dp))
-        Text(
-            text = stringResource(R.string.setup_token_title),
-            style = typo.headlineSmall,
-            color = palette.foreground,
-        )
-        Text(
-            text = stringResource(R.string.setup_token_body),
-            style = typo.bodyMedium,
-            color = palette.mutedForeground,
-        )
-        OutlinedTextField(
-            value = tokenInput,
-            onValueChange = { tokenInput = it },
-            label = { Text(stringResource(R.string.setup_token_label)) },
-            singleLine = true,
-            visualTransformation = PasswordVisualTransformation(),
-            textStyle = typo.bodyLarge,
-            modifier = Modifier.fillMaxWidth(),
-            colors = setupTextFieldColors(),
-        )
-        if (error != null) {
-            Text(text = error, style = typo.bodySmall, color = palette.destructive)
+    Column(Modifier.fillMaxSize()) {
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            TroupeMark(modifier = Modifier.size(32.dp))
+            Text(
+                text = stringResource(R.string.setup_token_title),
+                style = typo.headlineSmall,
+                color = palette.foreground,
+            )
+            Text(
+                text = stringResource(R.string.setup_token_body),
+                style = typo.bodyMedium,
+                color = palette.mutedForeground,
+            )
+            OutlinedTextField(
+                value = tokenInput,
+                onValueChange = { tokenInput = it },
+                label = { Text(stringResource(R.string.setup_token_label)) },
+                singleLine = true,
+                visualTransformation = PasswordVisualTransformation(),
+                textStyle = typo.bodyLarge,
+                modifier = Modifier.fillMaxWidth(),
+                colors = setupTextFieldColors(),
+            )
+            if (error != null) {
+                Text(text = error, style = typo.bodySmall, color = palette.destructive)
+            }
         }
-        TroupeButton(
-            text = stringResource(R.string.setup_token_continue),
-            onClick = { onSubmit(tokenInput) },
-            enabled = tokenInput.isNotBlank(),
-            modifier = Modifier.fillMaxWidth(),
-        )
+        WorkspaceActionDock {
+            TroupeButton(
+                text = stringResource(R.string.setup_token_continue),
+                onClick = { onSubmit(tokenInput) },
+                enabled = tokenInput.isNotBlank(),
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
     }
 }
 
@@ -216,182 +209,184 @@ private fun SetupFormContent(
     val typo = TroupeTheme.typography
     var portText by remember(ui.answers.port) { mutableStateOf(ui.answers.port.toString()) }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
-    ) {
-        if (ui.configError != null) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(palette.warningTint)
-                    .border(1.dp, palette.warning.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
-                    .padding(12.dp),
-            ) {
-                Text(
-                    text = ui.configError,
-                    style = typo.bodySmall,
-                    color = palette.foreground,
-                )
-            }
-        }
+    val parsedPort = portText.toIntOrNull()
+    val portValid = parsedPort != null && parsedPort in 1..65535
 
-        // Bind address selector
-        Text(
-            text = stringResource(R.string.setup_bind_label),
-            style = typo.labelMedium,
-            color = palette.mutedForeground,
-        )
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            BindOptionCard(
-                title = stringResource(R.string.setup_bind_all),
-                subtitle = "0.0.0.0",
-                selected = ui.answers.host == "0.0.0.0",
-                onClick = { onUpdate { it.copy(host = "0.0.0.0") } },
-                modifier = Modifier.weight(1f),
-            )
-            BindOptionCard(
-                title = stringResource(R.string.setup_bind_local),
-                subtitle = "127.0.0.1",
-                selected = ui.answers.host == "127.0.0.1",
-                onClick = { onUpdate { it.copy(host = "127.0.0.1") } },
-                modifier = Modifier.weight(1f),
-            )
-        }
-        ui.fieldErrors.host?.let {
-            Text(text = it, style = typo.bodySmall, color = palette.destructive)
-        }
-
-        // Port
-        val parsedPort = portText.toIntOrNull()
-        val portValid = parsedPort != null && parsedPort in 1..65535
-        val portErrorText = ui.fieldErrors.port
-            ?: ui.portErrorRes?.let { stringResource(it) }
-            ?: if (!portValid) stringResource(R.string.setup_port_invalid) else null
-        OutlinedTextField(
-            value = portText,
-            onValueChange = { next ->
-                val digits = next.filter(Char::isDigit).take(5)
-                portText = digits
-                val parsed = digits.toIntOrNull()
-                if (parsed != null && parsed in 1..65535) {
-                    onUpdate { it.copy(port = parsed) }
-                }
-            },
-            label = { Text(stringResource(R.string.setup_port_label)) },
-            singleLine = true,
-            isError = portErrorText != null,
-            supportingText = portErrorText?.let { err -> { Text(err) } },
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-            textStyle = typo.bodyLarge,
-            modifier = Modifier.fillMaxWidth(),
-            colors = setupTextFieldColors(),
-        )
-
-        // Sessions dir
-        OutlinedTextField(
-            value = ui.answers.sessionsDir,
-            onValueChange = { v -> onUpdate { it.copy(sessionsDir = v) } },
-            label = { Text(stringResource(R.string.setup_sessions_dir_label)) },
-            singleLine = true,
-            isError = ui.fieldErrors.sessionsDir != null,
-            supportingText = ui.fieldErrors.sessionsDir?.let { err -> { Text(err) } },
-            textStyle = typo.bodyLarge,
-            modifier = Modifier.fillMaxWidth(),
-            colors = setupTextFieldColors(),
-        )
-
-        // Projects file
-        OutlinedTextField(
-            value = ui.answers.projectsFile,
-            onValueChange = { v -> onUpdate { it.copy(projectsFile = v) } },
-            label = { Text(stringResource(R.string.setup_projects_file_label)) },
-            singleLine = true,
-            isError = ui.fieldErrors.projectsFile != null,
-            supportingText = ui.fieldErrors.projectsFile?.let { err -> { Text(err) } },
-            textStyle = typo.bodyLarge,
-            modifier = Modifier.fillMaxWidth(),
-            colors = setupTextFieldColors(),
-        )
-
-        // Allow remote writes toggle
-        Row(
+    Column(Modifier.fillMaxSize()) {
+        Column(
             modifier = Modifier
+                .weight(1f)
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(12.dp))
-                .background(palette.surfaceElevated)
-                .border(1.dp, palette.borderSubtle, RoundedCornerShape(12.dp))
-                .padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    text = stringResource(R.string.setup_allow_remote_writes),
-                    style = typo.bodyMedium,
-                    color = palette.foreground,
-                )
-                Text(
-                    text = stringResource(R.string.setup_allow_remote_writes_body),
-                    style = typo.bodySmall,
-                    color = palette.mutedForeground,
-                )
+            if (ui.configError != null) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(palette.warningTint)
+                        .border(1.dp, palette.warning.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
+                        .padding(12.dp),
+                ) {
+                    Text(
+                        text = ui.configError,
+                        style = typo.bodySmall,
+                        color = palette.foreground,
+                    )
+                }
             }
-            Switch(
-                checked = ui.answers.allowRemoteWrites,
-                onCheckedChange = { checked -> onUpdate { it.copy(allowRemoteWrites = checked) } },
-            )
-        }
 
-        // Update channel pills
-        Text(
-            text = stringResource(R.string.setup_update_channel_label),
-            style = typo.labelMedium,
-            color = palette.mutedForeground,
-        )
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            listOf(
-                "stable" to stringResource(R.string.setup_channel_stable),
-                "insider" to stringResource(R.string.setup_channel_insider),
-                "nightly" to stringResource(R.string.setup_channel_nightly),
-                null to stringResource(R.string.setup_channel_off),
-            ).forEach { (value, label) ->
-                val selected = ui.answers.updateChannel == value
-                TroupeButton(
-                    text = label,
-                    onClick = { onUpdate { it.copy(updateChannel = value) } },
-                    variant = if (selected) TroupeButtonVariant.Secondary else TroupeButtonVariant.Outline,
+            // Bind address selector
+            Text(
+                text = stringResource(R.string.setup_bind_label),
+                style = typo.labelMedium,
+                color = palette.mutedForeground,
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                BindOptionCard(
+                    title = stringResource(R.string.setup_bind_all),
+                    subtitle = "0.0.0.0",
+                    selected = ui.answers.host == "0.0.0.0",
+                    onClick = { onUpdate { it.copy(host = "0.0.0.0") } },
+                    modifier = Modifier.weight(1f),
+                )
+                BindOptionCard(
+                    title = stringResource(R.string.setup_bind_local),
+                    subtitle = "127.0.0.1",
+                    selected = ui.answers.host == "127.0.0.1",
+                    onClick = { onUpdate { it.copy(host = "127.0.0.1") } },
                     modifier = Modifier.weight(1f),
                 )
             }
+            ui.fieldErrors.host?.let {
+                Text(text = it, style = typo.bodySmall, color = palette.destructive)
+            }
+
+            // Port
+            val portErrorText = ui.fieldErrors.port
+                ?: ui.portErrorRes?.let { stringResource(it) }
+                ?: if (!portValid) stringResource(R.string.setup_port_invalid) else null
+            OutlinedTextField(
+                value = portText,
+                onValueChange = { next ->
+                    val digits = next.filter(Char::isDigit).take(5)
+                    portText = digits
+                    val parsed = digits.toIntOrNull()
+                    if (parsed != null && parsed in 1..65535) {
+                        onUpdate { it.copy(port = parsed) }
+                    }
+                },
+                label = { Text(stringResource(R.string.setup_port_label)) },
+                singleLine = true,
+                isError = portErrorText != null,
+                supportingText = portErrorText?.let { err -> { Text(err) } },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                textStyle = typo.bodyLarge,
+                modifier = Modifier.fillMaxWidth(),
+                colors = setupTextFieldColors(),
+            )
+
+            // Sessions dir
+            OutlinedTextField(
+                value = ui.answers.sessionsDir,
+                onValueChange = { v -> onUpdate { it.copy(sessionsDir = v) } },
+                label = { Text(stringResource(R.string.setup_sessions_dir_label)) },
+                singleLine = true,
+                isError = ui.fieldErrors.sessionsDir != null,
+                supportingText = ui.fieldErrors.sessionsDir?.let { err -> { Text(err) } },
+                textStyle = typo.bodyLarge,
+                modifier = Modifier.fillMaxWidth(),
+                colors = setupTextFieldColors(),
+            )
+
+            // Projects file
+            OutlinedTextField(
+                value = ui.answers.projectsFile,
+                onValueChange = { v -> onUpdate { it.copy(projectsFile = v) } },
+                label = { Text(stringResource(R.string.setup_projects_file_label)) },
+                singleLine = true,
+                isError = ui.fieldErrors.projectsFile != null,
+                supportingText = ui.fieldErrors.projectsFile?.let { err -> { Text(err) } },
+                textStyle = typo.bodyLarge,
+                modifier = Modifier.fillMaxWidth(),
+                colors = setupTextFieldColors(),
+            )
+
+            // Allow remote writes toggle
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(palette.surfaceElevated)
+                    .border(1.dp, palette.borderSubtle, RoundedCornerShape(12.dp))
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = stringResource(R.string.setup_allow_remote_writes),
+                        style = typo.bodyMedium,
+                        color = palette.foreground,
+                    )
+                    Text(
+                        text = stringResource(R.string.setup_allow_remote_writes_body),
+                        style = typo.bodySmall,
+                        color = palette.mutedForeground,
+                    )
+                }
+                Switch(
+                    checked = ui.answers.allowRemoteWrites,
+                    onCheckedChange = { checked -> onUpdate { it.copy(allowRemoteWrites = checked) } },
+                )
+            }
+
+            // Update channel pills
+            Text(
+                text = stringResource(R.string.setup_update_channel_label),
+                style = typo.labelMedium,
+                color = palette.mutedForeground,
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                listOf(
+                    "stable" to stringResource(R.string.setup_channel_stable),
+                    "insider" to stringResource(R.string.setup_channel_insider),
+                    "nightly" to stringResource(R.string.setup_channel_nightly),
+                    null to stringResource(R.string.setup_channel_off),
+                ).forEach { (value, label) ->
+                    val selected = ui.answers.updateChannel == value
+                    TroupeButton(
+                        text = label,
+                        onClick = { onUpdate { it.copy(updateChannel = value) } },
+                        variant = if (selected) TroupeButtonVariant.Secondary else TroupeButtonVariant.Outline,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+
+            if (ui.error != null) {
+                Text(text = ui.error, style = typo.bodySmall, color = palette.destructive)
+            }
         }
-
-        if (ui.error != null) {
-            Text(text = ui.error, style = typo.bodySmall, color = palette.destructive)
+        WorkspaceActionDock {
+            TroupeButton(
+                text = stringResource(
+                    if (ui.mode == SetupWizardMode.Setup) R.string.setup_apply_action else R.string.setup_save_and_restart,
+                ),
+                onClick = onApply,
+                enabled = portValid && !ui.submitting,
+                loading = ui.submitting,
+                modifier = Modifier.fillMaxWidth(),
+            )
         }
-
-        Spacer(modifier = Modifier.height(4.dp))
-
-        TroupeButton(
-            text = stringResource(
-                if (ui.mode == SetupWizardMode.Setup) R.string.setup_apply_action else R.string.setup_save_and_restart,
-            ),
-            onClick = onApply,
-            enabled = portValid && !ui.submitting,
-            loading = ui.submitting,
-            modifier = Modifier.fillMaxWidth(),
-        )
-        Spacer(modifier = Modifier.height(16.dp))
     }
 }
 

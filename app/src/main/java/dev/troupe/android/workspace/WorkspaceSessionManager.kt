@@ -67,6 +67,8 @@ data class ActiveWatchHub(val serverId: String, val hub: WatchHub)
 data class AgentDescriptor(
     val id: String,
     val name: String,
+    val configId: String = id,
+    val providerId: String? = null,
 )
 
 data class WorkspaceShellState(
@@ -102,7 +104,7 @@ data class WorkspaceShellState(
 
     /** The agents a new chat can start with: saved configs and ready catalog agents. */
     val agents: List<AgentDescriptor>
-        get() = agentSetup.launchable.map { AgentDescriptor(id = it.id, name = it.name) }
+        get() = agentSetup.launchable.map { AgentDescriptor(it.id, it.name, it.configId, it.templateId) }
 
     val activeWorktreePath: String?
         get() = activeProject?.let { worktreePickByProject[it.id] ?: it.path }

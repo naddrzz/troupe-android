@@ -1,11 +1,17 @@
 package dev.troupe.android.automations.ui
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -15,58 +21,89 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import dev.troupe.android.R
 import dev.troupe.android.core.theme.TroupeTheme
+import dev.troupe.android.core.theme.tabularNums
+import dev.troupe.android.core.ui.SheetGroup
 import dev.troupe.android.core.ui.TroupeButton
 import dev.troupe.android.core.ui.TroupeButtonVariant
+import dev.troupe.android.core.ui.TroupeIcons
+import dev.troupe.android.core.ui.TroupeMobileSheet
 
-/**
- * The decision a run waits for: the approval step's message and Approve and Reject. While [pending] a decision is on
- * its way and both buttons are off, so one run takes one decision at a time.
- */
 @Composable
-fun ApprovalCard(
+internal fun ApprovalSheet(
+    title: String,
+    subtitle: String?,
     message: String,
+    timeLeft: String?,
     pending: Boolean,
     onApprove: () -> Unit,
     onReject: () -> Unit,
-    modifier: Modifier = Modifier,
+    onDismiss: () -> Unit,
+    failures: @Composable () -> Unit,
 ) {
     val palette = TroupeTheme.palette
     val typo = TroupeTheme.typography
-    Column(modifier.automationCard().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(
-            text = stringResource(R.string.automations_approval_card_title),
-            style = typo.titleSmall,
-            color = palette.warning,
-            modifier = Modifier.semantics { heading() },
-        )
-        if (message.isNotBlank()) {
-            Text(message, style = typo.bodyMedium, color = palette.foreground)
+    TroupeMobileSheet(
+        title = stringResource(R.string.automations_review_approval),
+        subtitle = subtitle,
+        icon = AutomationIcons.Shield,
+        heightFraction = .72f,
+        onDismiss = onDismiss,
+        footer = {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TroupeButton(
+                    text = stringResource(R.string.automations_reject),
+                    variant = TroupeButtonVariant.Destructive,
+                    enabled = !pending,
+                    onClick = onReject,
+                    modifier = Modifier.weight(1f),
+                )
+                TroupeButton(
+                    text = stringResource(R.string.automations_approve),
+                    icon = TroupeIcons.Check,
+                    enabled = !pending,
+                    onClick = onApprove,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        },
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth()
+                .background(palette.warning.copy(alpha = .09f), RoundedCornerShape(12.dp))
+                .padding(12.dp),
+            verticalAlignment = Alignment.Top,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Icon(AutomationIcons.Shield, contentDescription = null, tint = palette.warning, modifier = Modifier.size(18.dp))
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    stringResource(R.string.automations_approval_card_title),
+                    style = typo.titleSmall,
+                    color = palette.warning,
+                    modifier = Modifier.semantics { heading() },
+                )
+                Text(stringResource(R.string.automations_approval_card_explainer), style = typo.bodySmall, color = palette.foreground)
+            }
         }
-        Text(stringResource(R.string.automations_approval_card_explainer), style = typo.bodySmall, color = palette.mutedForeground)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            TroupeButton(
-                text = stringResource(R.string.automations_reject),
-                variant = TroupeButtonVariant.Secondary,
-                enabled = !pending,
-                minHeight = 48.dp,
-                onClick = onReject,
-                modifier = Modifier.weight(1f),
-            )
-            TroupeButton(
-                text = stringResource(R.string.automations_approve),
-                enabled = !pending,
-                minHeight = 48.dp,
-                onClick = onApprove,
-                modifier = Modifier.weight(1f),
-            )
+        SheetGroup(label = stringResource(R.string.automations_requested_action)) {
+            Column(Modifier.padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(title, style = typo.titleSmall, color = palette.foreground)
+                if (message.isNotBlank()) {
+                    Text(message, style = typo.bodyMedium, color = palette.foreground)
+                }
+            }
+        }
+        if (timeLeft != null) {
+            Text(timeLeft, style = typo.labelMedium.tabularNums(), color = palette.muted)
         }
         if (pending) {
             Text(
-                text = stringResource(R.string.automations_decision_sending),
+                stringResource(R.string.automations_decision_sending),
                 style = typo.bodySmall,
-                color = palette.mutedForeground,
+                color = palette.muted,
                 modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
             )
         }
+        failures()
     }
 }

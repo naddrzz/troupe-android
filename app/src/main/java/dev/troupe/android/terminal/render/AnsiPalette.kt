@@ -36,10 +36,10 @@ data class AnsiPalette(
 ) {
     companion object {
         val Termul = AnsiPalette(
-            background = "#08090a",
+            background = "#0e0f13",
             foreground = "#e5e5e6",
             cursor = "#e5e5e6",
-            cursorAccent = "#08090a",
+            cursorAccent = "#0e0f13",
             selectionBackground = "#2958a3",
             selectionForeground = "#e5e5e6",
             selectionInactiveBackground = "#262727",

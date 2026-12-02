@@ -22,9 +22,12 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -35,13 +38,14 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.SheetState
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
@@ -51,12 +55,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.troupe.android.core.theme.LocalTroupePalette
+import dev.troupe.android.core.theme.glass
+import dev.troupe.android.R
 
 /** iOS / Vaul sheet curve matching `src/renderer/components/ui/mobile-sheet.tsx`. */
 private val SheetSlideEasing = CubicBezierEasing(0.32f, 0.72f, 0f, 1f)
@@ -87,12 +96,7 @@ class SheetStackState<T : Any> {
 @Composable
 fun <T : Any> rememberSheetStack(): SheetStackState<T> = remember { SheetStackState() }
 
-/**
- * Troupe V2 mobile bottom sheet matching `MobileSheetContent` (`components/ui/mobile-sheet.tsx`):
- * - Grab handle at top (no `✕` button on root sheets).
- * - Centered title (`15sp` Medium); optional `←` Back on pushed sub-sheets.
- * - `popover` surface, `16.dp` top radius, `overlay` scrim at 80%, safe-area bottom padding.
- */
+/** Shared workspace modal with scrollable content and a pinned action area. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TroupeMobileSheet(
@@ -105,6 +109,8 @@ fun TroupeMobileSheet(
     skipPartiallyExpanded: Boolean = true,
     scrollable: Boolean = true,
     footer: (@Composable () -> Unit)? = null,
+    icon: ImageVector? = null,
+    heightFraction: Float? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val palette = LocalTroupePalette.current
@@ -112,50 +118,55 @@ fun TroupeMobileSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = palette.popover,
+        containerColor = palette.card,
         contentColor = palette.foreground,
-        scrimColor = palette.overlay.copy(alpha = 0.72f),
-        shape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp),
-        contentWindowInsets = { WindowInsets(0, 0, 0, 0) },
-        dragHandle = {
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .clickable(onClick = onDismiss)
-                    .padding(top = 10.dp, bottom = 6.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Box(
-                    Modifier
-                        .size(width = 36.dp, height = 4.dp)
-                        .clip(CircleShape)
-                        .background(palette.muted.copy(alpha = 0.45f)),
-                )
-            }
-        },
+        scrimColor = palette.overlay.copy(alpha = 0.28f),
+        shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp),
+        contentWindowInsets = { WindowInsets.statusBars },
+        dragHandle = null,
         modifier = modifier,
     ) {
         BackHandler(enabled = canPop && onPop != null) {
             onPop?.invoke()
         }
-        Column(Modifier.fillMaxWidth().navigationBarsPadding()) {
-            // Header row: back button (sub-sheets only), centered title, balanced right spacer.
-            Row(
-                modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp).padding(horizontal = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .then(if (heightFraction != null) Modifier.fillMaxHeight(heightFraction) else Modifier)
+                .navigationBarsPadding()
+                .imePadding(),
+        ) {
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(17.dp),
+                contentAlignment = Alignment.BottomCenter,
             ) {
-                if (canPop && onPop != null) {
-                    TroupeIconButton(onClick = onPop) {
-                        Icon(TroupeIcons.ArrowLeft, contentDescription = "Back", modifier = Modifier.size(20.dp))
+                Box(
+                    Modifier
+                        .size(width = 36.dp, height = 4.dp)
+                        .clip(CircleShape)
+                        .background(palette.muted.copy(alpha = 0.6f)),
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                if (icon != null) {
+                    Box(
+                        Modifier.size(40.dp).background(palette.brand.copy(alpha = 0.16f), RoundedCornerShape(11.dp)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(icon, contentDescription = null, tint = palette.brandText, modifier = Modifier.size(20.dp))
                     }
-                } else {
-                    Spacer(Modifier.size(44.dp))
                 }
-                Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                Column(Modifier.weight(1f)) {
                     FadeEndText(
                         text = title,
                         color = palette.foreground,
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                        style = MaterialTheme.typography.titleLarge,
                     )
                     if (!subtitle.isNullOrBlank()) {
                         FadeEndText(
@@ -165,24 +176,30 @@ fun TroupeMobileSheet(
                         )
                     }
                 }
-                Spacer(Modifier.size(44.dp))
+                val pop = onPop.takeIf { canPop }
+                TroupeIconButton(onClick = pop ?: onDismiss, shape = RoundedCornerShape(10.dp)) {
+                    Icon(
+                        if (pop != null) TroupeIcons.ChevronLeft else TroupeIcons.Close,
+                        contentDescription = stringResource(if (pop != null) R.string.wonder_back else R.string.wonder_close),
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
             }
 
             val bodyMod = Modifier
                 .fillMaxWidth()
-                .weight(1f, fill = false)
+                .weight(1f, fill = heightFraction != null)
                 .then(if (scrollable) Modifier.verticalScroll(rememberScrollState()) else Modifier)
-                .padding(horizontal = 12.dp, vertical = 6.dp)
-            Column(modifier = bodyMod, verticalArrangement = Arrangement.spacedBy(10.dp), content = content)
+                .padding(horizontal = 16.dp, vertical = 14.dp)
+            Column(modifier = bodyMod, verticalArrangement = Arrangement.spacedBy(14.dp), content = content)
 
             if (footer != null) {
-                HorizontalDivider(thickness = 0.5.dp, color = palette.hairline)
-                Box(Modifier.fillMaxWidth().background(palette.popover).padding(8.dp)) {
+                HorizontalDivider(color = palette.hairline)
+                Box(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 4.dp)) {
                     footer()
                 }
-            } else {
-                Spacer(Modifier.height(10.dp))
             }
+            Spacer(Modifier.height(8.dp))
         }
     }
 }
@@ -230,51 +247,42 @@ fun <T : Any> SheetStackContent(
     }
 }
 
-/**
- * Grouped card inside a mobile sheet (`muted` fill, `0.5.dp` `popoverEdge`, `12.dp` radius),
- * matching `SheetGroup` in `mobile-sheet.tsx`.
- */
+/** Label and outlined group of related rows. */
 @Composable
 fun SheetGroup(
     modifier: Modifier = Modifier,
     label: String? = null,
+    surface: Color? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val palette = LocalTroupePalette.current
-    Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    val shape = RoundedCornerShape(13.dp)
+    Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (!label.isNullOrBlank()) {
-            Text(
-                text = label,
-                color = palette.muted,
-                style = MaterialTheme.typography.labelLarge,
-                modifier = Modifier.padding(horizontal = 6.dp),
-            )
+            GlassSectionLabel(label)
         }
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(12.dp))
-                .background(palette.mutedSurface)
-                .border(0.5.dp, palette.popoverEdge, RoundedCornerShape(12.dp)),
+                .clip(shape)
+                .background(surface ?: palette.elevated)
+                .border(1.dp, palette.hairline, shape),
             content = content,
         )
     }
 }
 
-/** Hairline divider inset to the text column inside a [SheetGroup]. */
 @Composable
 fun SheetRowDivider(hasIcon: Boolean = false) {
-    val palette = LocalTroupePalette.current
     HorizontalDivider(
-        thickness = 0.5.dp,
-        color = palette.popoverEdge,
-        modifier = Modifier.padding(start = if (hasIcon) 44.dp else 14.dp),
+        modifier = Modifier.padding(start = if (hasIcon) 44.dp else 12.dp, end = 12.dp),
+        color = LocalTroupePalette.current.hairline,
     )
 }
 
 /**
- * Row inside a [SheetGroup]: 48dp (1 line) or 60dp (2 lines), `10%` picked fill (no tick on single pick),
- * `FadeEndText` for long titles/subtitles.
+ * Row inside a [SheetGroup]: 48dp (1 line) or 56dp (2 lines), 18dp corners. A picked row takes
+ * `glass/fill-pressed` with the inner top light, and a selected one adds the `brand/text` tick.
  */
 @Composable
 fun SheetRow(
@@ -290,6 +298,7 @@ fun SheetRow(
     showChevron: Boolean = false,
     icon: (@Composable () -> Unit)? = null,
     leading: (@Composable () -> Unit)? = icon,
+    interactive: Boolean = true,
     trailing: (@Composable () -> Unit)? = null,
 ) {
     val palette = LocalTroupePalette.current
@@ -297,54 +306,71 @@ fun SheetRow(
     val pressed by interaction.collectIsPressedAsState()
     val isPicked = selected || picked
     val leadingSlot = leading ?: icon
-    val bg = when {
-        isPicked -> palette.pickedFill
-        pressed && enabled -> if (destructive) palette.error.copy(alpha = 0.10f) else palette.popoverHover
-        else -> Color.Transparent
-    }
     val titleColor = when {
         !enabled -> palette.disabledForeground
         destructive -> palette.error
         else -> palette.foreground
     }
-    val minH = if (subtitle != null) 60.dp else 48.dp
+    val minH = if (subtitle != null) 56.dp else 48.dp
+    val surface = when {
+        isPicked -> Modifier.background(palette.brand.copy(alpha = 0.14f))
+        pressed && enabled -> Modifier.background(if (destructive) palette.destructiveFill else palette.popoverHover)
+        else -> Modifier
+    }
 
     Row(
         modifier = modifier
             .fillMaxWidth()
             .heightIn(min = minH)
-            .background(bg)
-            .clickable(
+            .then(surface)
+            .then(if (interactive) Modifier.clickable(
                 interactionSource = interaction,
                 indication = null,
                 enabled = enabled,
                 role = Role.Button,
                 onClick = onClick,
-            )
-            .padding(horizontal = 14.dp, vertical = 10.dp),
+            ) else Modifier)
+            .then(if (selected) Modifier.semantics { this.selected = true } else Modifier)
+            .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         if (leadingSlot != null) {
-            Box(Modifier.size(20.dp), contentAlignment = Alignment.Center) { leadingSlot() }
+            CompositionLocalProvider(
+                LocalContentColor provides when {
+                    destructive -> palette.error
+                    isPicked -> palette.brandText
+                    else -> palette.muted
+                },
+            ) {
+                Box(Modifier.size(20.dp), contentAlignment = Alignment.Center) { leadingSlot() }
+            }
         }
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            FadeEndText(text = title, color = titleColor, style = MaterialTheme.typography.bodyMedium)
+        Column(Modifier.weight(1f)) {
+            FadeEndText(
+                text = title,
+                color = titleColor,
+                style = MaterialTheme.typography.bodyMedium.copy(
+                    fontWeight = if (subtitle != null) FontWeight.Medium else FontWeight.Normal,
+                ),
+            )
             if (!subtitle.isNullOrBlank()) {
-                FadeEndText(text = subtitle, color = palette.muted, style = MaterialTheme.typography.labelLarge)
+                FadeEndText(text = subtitle, color = palette.muted, style = MaterialTheme.typography.bodySmall)
             }
         }
         if (!value.isNullOrBlank()) {
             Text(
                 text = value,
                 color = palette.muted,
-                style = MaterialTheme.typography.labelLarge,
+                style = MaterialTheme.typography.bodySmall,
                 textAlign = TextAlign.End,
                 maxLines = 1,
             )
         }
         if (trailing != null) {
             trailing()
+        } else if (selected) {
+            Icon(TroupeIcons.Check, contentDescription = null, tint = palette.brandText, modifier = Modifier.size(18.dp))
         } else if (showChevron) {
             Icon(
                 TroupeIcons.ChevronRight,
@@ -356,7 +382,7 @@ fun SheetRow(
     }
 }
 
-/** 44dp, 16sp search field used inside mobile sheets & the drawer (`mobile-sheet.tsx`). */
+/** 48dp glass search pill used inside sheets and the drawer. */
 @Composable
 fun SheetSearchField(
     value: String,
@@ -369,18 +395,17 @@ fun SheetSearchField(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .heightIn(min = 44.dp)
-            .clip(shape)
-            .background(palette.secondarySurface)
-            .padding(horizontal = 12.dp, vertical = 10.dp),
+            .heightIn(min = 48.dp)
+            .glass(shape, highlight = false)
+            .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Icon(
             TroupeIcons.Search,
             contentDescription = null,
             tint = palette.muted,
-            modifier = Modifier.size(16.dp),
+            modifier = Modifier.size(18.dp),
         )
         Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
             if (value.isEmpty()) {

@@ -32,6 +32,8 @@ sealed interface ChatFrame {
         val payload: JsonElement?,
         val code: String?,
         val message: String?,
+        /** Local correlation for requests whose replies must fold in stream order. */
+        val commandId: String? = null,
     ) : ChatFrame
 
     /** A session log event `{sid, seq, type, payload}`; `auth_required` is one too, with `seq = 0`. */
@@ -146,6 +148,9 @@ class SessionSummary(
     val createdAt: Long = 0,
     /** `quick` for a chat started without a Project. */
     val kind: String? = null,
+    val stableAgentNamespace: String? = null,
+    val worktreePath: String? = null,
+    val worktreeBranch: String? = null,
 ) {
     /** A quick chat: the server files it under the reserved Project `__unassigned__`. */
     val isQuick: Boolean get() = kind == "quick" || projectId == UNASSIGNED_PROJECT_ID

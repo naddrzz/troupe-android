@@ -4,23 +4,26 @@ import android.content.res.Resources
 import android.text.format.DateUtils
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.pluralStringResource
@@ -28,19 +31,23 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import dev.troupe.android.R
 import dev.troupe.android.automations.protocol.Automation
 import dev.troupe.android.automations.protocol.AutomationRun
 import dev.troupe.android.automations.protocol.RunStatus
 import dev.troupe.android.automations.state.AutomationsController
 import dev.troupe.android.automations.state.AutomationsUi
+import dev.troupe.android.core.theme.MonoFamily
 import dev.troupe.android.core.theme.TroupeTheme
+import dev.troupe.android.core.theme.glass
 import dev.troupe.android.core.theme.tabularNums
-import dev.troupe.android.core.ui.StatusDot
+import dev.troupe.android.core.ui.glass
 
 /**
  * The overview route: the project's Automations as the server sent them, inside pull-to-refresh. Once the list has
- * data it stays on screen through reloads and errors; a failed reload shows a banner above it.
+ * data it stays on screen through reloads and errors; a failed reload shows a banner above it. Transparent: the
+ * workspace shell draws the background.
  */
 @Composable
 fun AutomationListScreen(
@@ -55,22 +62,32 @@ fun AutomationListScreen(
     AutomationPullToRefresh(
         busy = list.refreshing,
         onRefresh = controller::refresh,
-        modifier = modifier.fillMaxSize().background(TroupeTheme.palette.background),
+        modifier = modifier.fillMaxSize(),
     ) {
         when {
             automations == null && error != null ->
                 AutomationErrorView(error, retrying = list.refreshing, onRetry = controller::refresh)
             automations == null -> AutomationLoadingView()
             else -> Column(Modifier.fillMaxSize()) {
-                if (error != null) AutomationErrorBanner(error, retrying = list.refreshing, onRetry = controller::refresh)
+                if (error != null) {
+                    AutomationErrorBanner(
+                        error,
+                        retrying = list.refreshing,
+                        onRetry = controller::refresh,
+                        modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 12.dp),
+                    )
+                }
                 if (automations.isEmpty()) {
                     AutomationEmptyView(Modifier.weight(1f))
                 } else {
                     LazyColumn(
                         modifier = Modifier.weight(1f).fillMaxWidth(),
                         contentPadding = PaddingValues(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
+                        item(key = "automations-heading") {
+                            SectionLabel(stringResource(R.string.shell_automations))
+                        }
                         items(orderForList(automations), key = { it.id.value }) { automation ->
                             AutomationCard(
                                 automation = automation,
@@ -97,48 +114,92 @@ private fun AutomationCard(
 ) {
     val palette = TroupeTheme.palette
     val typo = TroupeTheme.typography
-    val (stateLabel, stateColor) = automationStateStyle(controls)
-    val shape = RoundedCornerShape(12.dp)
+    val lineStyle = typo.bodySmall.tabularNums()
+    val cron = triggerSummary(automation.trigger) is TriggerSummary.Cron
+    // The approval hint says why Run is off, so the card shows the hint instead of a dead button.
+    val showRun = !controls.viewOnly && !controls.showHint
+    androidx.compose.material3.HorizontalDivider(color = palette.hairline)
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(shape)
-            .background(palette.card)
-            .border(0.5.dp, palette.border, shape)
-            .padding(12.dp),
+            .padding(horizontal = 8.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            StatusDot(color = stateColor)
+        Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Column(
                 modifier = Modifier.weight(1f).clickable(role = Role.Button, onClick = onOpen),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                Text(automation.name, style = typo.titleSmall, color = palette.foreground, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Text(stateLabel, style = typo.labelMedium, color = stateColor)
-                Text(triggerLine(automation), style = typo.bodySmall, color = palette.mutedForeground, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Text(nextRunLine(automation), style = typo.bodySmall.tabularNums(), color = palette.mutedForeground)
-                Text(lastRunLine(automation), style = typo.bodySmall.tabularNums(), color = palette.mutedForeground)
-                if (automation.unseenFailures > 0) UnseenFailuresBadge(automation.unseenFailures)
+                Text(
+                    text = automation.name,
+                    style = typo.titleLarge.copy(fontSize = 16.sp, lineHeight = 21.sp),
+                    color = palette.foreground,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                AutomationStatePill(controls)
             }
             AutomationEnableSwitch(automation.name, controls, onToggle)
         }
-        AutomationRunControls(controls, onRun)
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            IconLine(
+                icon = AutomationIcons.Repeat,
+                text = triggerLine(automation),
+                iconColor = palette.muted,
+                textStyle = if (cron) lineStyle.copy(fontFamily = MonoFamily) else lineStyle,
+                textColor = palette.secondary,
+            )
+            IconLine(AutomationIcons.Clock, nextRunLine(automation), palette.muted, lineStyle, palette.muted)
+            IconLine(AutomationIcons.History, lastRunLine(automation), lastRunColor(automation), lineStyle, palette.muted)
+        }
+        controls.failures.enable?.let { FailureLine(R.string.automations_failure_enable, it) }
+        if (automation.unseenFailures > 0 || showRun) {
+            Row(
+                modifier = Modifier.padding(top = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Box(Modifier.weight(1f)) {
+                    if (automation.unseenFailures > 0) UnseenFailuresBadge(automation.unseenFailures)
+                }
+                if (showRun) AutomationRunPill(R.string.automations_run, controls, onRun)
+            }
+        }
+        controls.failures.run?.let { FailureLine(R.string.automations_failure_run, it) }
+        if (controls.showHint) ApprovalHintCallout()
+    }
+}
+
+/** The last run's outcome colour for the history icon; the line's words carry the meaning. */
+@Composable
+private fun lastRunColor(automation: Automation): Color {
+    val palette = TroupeTheme.palette
+    return when (automation.lastRun?.status) {
+        RunStatus.Succeeded -> palette.success
+        RunStatus.Failed -> palette.error
+        RunStatus.Running -> palette.brandText
+        RunStatus.Cancelled, RunStatus.Skipped, null -> palette.muted
     }
 }
 
 @Composable
-private fun UnseenFailuresBadge(count: Int) {
+private fun UnseenFailuresBadge(count: Int, modifier: Modifier = Modifier) {
     val palette = TroupeTheme.palette
-    Text(
-        text = pluralStringResource(R.plurals.automations_unseen_failures, count, count),
-        style = TroupeTheme.typography.labelMedium.tabularNums(),
-        color = palette.destructive,
-        modifier = Modifier
-            .clip(RoundedCornerShape(999.dp))
-            .background(palette.destructive.copy(alpha = 0.2f))
-            .padding(horizontal = 8.dp, vertical = 2.dp),
-    )
+    Row(
+        modifier = modifier
+            .heightIn(min = 28.dp)
+            .background(palette.glass.errorTint, CircleShape)
+            .padding(horizontal = 10.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Icon(AutomationIcons.CircleAlert, contentDescription = null, tint = palette.error, modifier = Modifier.size(13.dp))
+        Text(
+            text = pluralStringResource(R.plurals.automations_unseen_failures, count, count),
+            style = TroupeTheme.typography.labelMedium.tabularNums(),
+            color = palette.error,
+        )
+    }
 }
 
 @Composable

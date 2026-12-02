@@ -56,9 +56,13 @@ sealed interface ConnectUiState {
 
     data class Error(@StringRes val message: Int, val arg: String? = null) : ConnectUiState
 
+    /** Saved as [name] at [address]; the screen may still offer to rename it before leaving. */
     data class Connected(
         val serverId: String,
         val chatSessionId: String? = null,
+        val name: String = "",
+        val address: ServerAddress? = null,
+        val hasToken: Boolean = false,
     ) : ConnectUiState
 }
 
@@ -236,7 +240,19 @@ class ConnectServerViewModel @Inject constructor(
 
         val saved = repository.upsert(name = name, address = address, token = token, makeActive = true)
         viewOnly.set(saved.id, !remoteWrites)
-        return ConnectUiState.Connected(serverId = saved.id, chatSessionId = chatSessionId)
+        return ConnectUiState.Connected(
+            serverId = saved.id,
+            chatSessionId = chatSessionId,
+            name = saved.name,
+            address = address,
+            hasToken = saved.hasToken,
+        )
+    }
+
+    /** Renames a just-paired server from the "Name this server" sheet; blank keeps the saved name. */
+    suspend fun rename(serverId: String, name: String) {
+        val clean = name.trim()
+        if (clean.isNotEmpty()) repository.rename(serverId, clean)
     }
 
     /** Lets users paste either a bare token or a full `#token=` link into the Token Gate input. */

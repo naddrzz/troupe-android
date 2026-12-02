@@ -1,8 +1,8 @@
 package dev.troupe.android.terminal
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -13,15 +13,15 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -48,6 +48,10 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.troupe.android.R
 import dev.troupe.android.core.theme.LocalTroupePalette
+import dev.troupe.android.core.ui.TroupeButton
+import dev.troupe.android.core.ui.TroupeIcons
+import dev.troupe.android.core.ui.TroupeSpinner
+import dev.troupe.android.core.ui.glass
 
 /** A Project's Terminals tab: the running Terminals (refreshed whenever it shows), "New terminal" and kill. */
 @Composable
@@ -76,13 +80,13 @@ fun TerminalsTab(onOpenTerminal: (terminalId: String) -> Unit, viewModel: Termin
                     textAlign = TextAlign.Center,
                     style = MaterialTheme.typography.bodyMedium,
                 )
-            } else Button(onClick = viewModel::spawn, enabled = !state.spawning, modifier = Modifier.heightIn(min = 48.dp)) {
+            } else TroupeButton(onClick = viewModel::spawn, enabled = !state.spawning, minHeight = 48.dp) {
                 if (state.spawning) {
-                    CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-                    Text(stringResource(R.string.terminals_starting), Modifier.padding(start = 8.dp))
+                    TroupeSpinner(size = 18.dp, color = LocalContentColor.current)
+                    Text(stringResource(R.string.terminals_starting))
                 } else {
-                    Icon(painterResource(R.drawable.ic_add), contentDescription = null, modifier = Modifier.size(18.dp))
-                    Text(stringResource(R.string.terminals_new), Modifier.padding(start = 8.dp))
+                    Icon(TroupeIcons.Plus, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Text(stringResource(R.string.terminals_new))
                 }
             }
             if (!viewOnly) state.error?.let {
@@ -105,8 +109,11 @@ fun TerminalsTab(onOpenTerminal: (terminalId: String) -> Unit, viewModel: Termin
                 Text(stringResource(R.string.terminals_loading), color = palette.muted, style = MaterialTheme.typography.bodyMedium)
             }
         }
-        HorizontalDivider(color = palette.border)
-        LazyColumn(Modifier.weight(1f)) {
+        LazyColumn(
+            Modifier.weight(1f),
+            contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
             items(state.terminals, key = { it.id }) { row ->
                 TerminalRowItem(
                     row,
@@ -115,7 +122,6 @@ fun TerminalsTab(onOpenTerminal: (terminalId: String) -> Unit, viewModel: Termin
                     // One kill at a time: other rows offer none while one is in flight.
                     onKill = if (viewOnly || (state.killing != null && state.killing != row.id)) null else { { confirmKill = row.id } },
                 )
-                HorizontalDivider(color = palette.border)
             }
         }
     }
@@ -134,14 +140,15 @@ private fun TerminalRowItem(row: TerminalRow, killing: Boolean, onClick: () -> U
         Modifier
             .fillMaxWidth()
             .heightIn(min = 64.dp)
+            .glass(RoundedCornerShape(20.dp))
             .clickable(onClick = onClick)
             .semantics { if (onKill != null) customActions = listOf(CustomAccessibilityAction(killLabel) { onKill(); true }) }
-            .padding(start = 16.dp, top = 12.dp, bottom = 12.dp, end = 4.dp),
+            .padding(start = 14.dp, top = 10.dp, bottom = 10.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Column(Modifier.weight(1f)) {
-            Text(row.cwd, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.StartEllipsis)
+            Text(row.cwd, style = MaterialTheme.typography.titleMedium, color = palette.foreground, maxLines = 1, overflow = TextOverflow.StartEllipsis)
             Text(row.shell, style = MaterialTheme.typography.bodySmall, color = palette.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         if (row.openElsewhere) {
@@ -150,7 +157,7 @@ private fun TerminalRowItem(row: TerminalRow, killing: Boolean, onClick: () -> U
                 style = MaterialTheme.typography.labelMedium,
                 color = palette.info,
                 modifier = Modifier
-                    .background(palette.elevated, RoundedCornerShape(6.dp))
+                    .glass(CircleShape, highlight = false)
                     .padding(horizontal = 8.dp, vertical = 4.dp),
             )
         }

@@ -49,6 +49,7 @@ import dev.troupe.android.R
 import dev.troupe.android.core.theme.MonoFamily
 import dev.troupe.android.core.theme.SyntaxPalette
 import dev.troupe.android.core.theme.TroupeTheme
+import dev.troupe.android.core.theme.glass
 import dev.troupe.android.core.ui.TroupeIconButton
 import dev.troupe.android.core.ui.TroupeIcons
 
@@ -128,7 +129,7 @@ fun MarkdownText(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(6.dp))
-                            .background(palette.mutedSurface.copy(alpha = 0.6f))
+                            .background(palette.glass.fill)
                             .padding(horizontal = 10.dp, vertical = 6.dp),
                     ) {
                         MarkdownInlineText(
@@ -212,13 +213,13 @@ private fun CodeBlockCard(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(10.dp))
-            .background(palette.card)
-            .border(0.5.dp, palette.border, RoundedCornerShape(10.dp)),
+            .background(palette.glass.terminal)
+            .border(1.dp, palette.glass.edge, RoundedCornerShape(10.dp)),
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(palette.elevated)
+                .background(palette.glass.fill)
                 .padding(start = 12.dp, end = 4.dp, top = 2.dp, bottom = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,

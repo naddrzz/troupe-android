@@ -28,6 +28,7 @@ sealed interface PendingRequest {
         val options: List<PermissionOption>,
         /** The tool call it asks about: once that call runs or fails, the request was answered. */
         val toolCallId: String? = null,
+        val command: String? = null,
     ) : PendingRequest
 
     /** termul's `AskUserQuestionEvent`: answered with option values, or one free text when [allowFreeText]. */
@@ -160,6 +161,8 @@ internal fun parsePermissionRequest(sessionId: String, p: JsonObject): PendingRe
         PermissionOption(o.string("optionId") ?: return@mapNotNull null, o.string("name").orEmpty(), o.string("kind"))
     }
     val toolCall = p["toolCall"] as? JsonObject
+    val command = ((toolCall?.get("rawInput") as? JsonObject)?.get("command") as? JsonPrimitive)
+        ?.takeIf { it.isString }?.contentOrNull?.takeIf { it.isNotBlank() }
     return PendingRequest.Permission(
         sessionId = p.string("sessionId") ?: sessionId,
         agentId = p.string("agentId"),
@@ -167,6 +170,7 @@ internal fun parsePermissionRequest(sessionId: String, p: JsonObject): PendingRe
         title = toolCall?.string("title").orEmpty(),
         options = options,
         toolCallId = toolCall?.string("toolCallId"),
+        command = command,
     )
 }
 

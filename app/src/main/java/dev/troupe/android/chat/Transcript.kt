@@ -1,6 +1,7 @@
 package dev.troupe.android.chat
 
 import dev.troupe.android.chat.protocol.ChatFrame
+import dev.troupe.android.chat.protocol.SessionControls
 import dev.troupe.android.chat.protocol.contentText
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
@@ -32,7 +33,7 @@ data class PlanEntry(val content: String, val status: String?)
  *
  * Permission requests and questions are kept apart, in [pending], by a [PendingFold].
  */
-class Transcript {
+class Transcript(controls: SessionControls = SessionControls()) {
     private val items = mutableListOf<ChatItem>()
     private val toolIndex = HashMap<String, Int>()
     var plan: List<PlanEntry> = emptyList()
@@ -40,6 +41,7 @@ class Transcript {
     /** The agent serving this Session, as its latest event names it; prompts and cancels go to it. */
     var agentId: String? = null
         private set
+    var controls: SessionControls = controls
     /** A prompt was accepted and its turn has not ended yet. */
     var turnRunning = false
         private set
@@ -63,6 +65,7 @@ class Transcript {
         requests.apply(event)
         val p = event.payload
         p.string("agentId")?.let { agentId = it }
+        controls = controls.apply(event)
         when (event.type) {
             "user_prompt" -> {
                 turnRunning = true

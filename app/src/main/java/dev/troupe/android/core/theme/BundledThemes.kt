@@ -92,28 +92,30 @@ object BundledThemes {
     private const val NEUTRAL_BRAND_TINT = 0.04
     private const val LIGHT_CANVAS_DARKEN = 0.025
 
+    /** Lyrebird (Wonder file Lyrebird): surface/base, surface/elevated, the text and brand tokens. */
     private val termulDarkChrome: ExplicitChrome by lazy {
-        val voidHex = "#08090a"
-        val obsidianL = hexToOklch("#161718").l
-        val graphiteL = hexToOklch("#23252a").l
+        val voidHex = "#0c0d11"
+        val obsidianL = hexToOklch("#16181d").l
+        val graphiteL = hexToOklch("#262830").l
         val mutedHex = holdHue(voidHex, (obsidianL + graphiteL) / 2.0)
         val borderHex = holdHue(voidHex, graphiteL)
         ExplicitChrome(
             background = voidHex,
-            card = "#0f1011",
-            elevated = "#161718",
-            secondary = "#161718",
-            sidebar = "#161718",
+            card = "#13151a",
+            elevated = "#1d1f25",
+            secondary = "#1d1f25",
+            sidebar = "#16181d",
             muted = mutedHex,
             border = borderHex,
             input = borderHex,
-            foreground = "#e5e5e6",
-            secondaryForeground = "#d0d6e0",
-            mutedForeground = "#8a8f98",
-            brandFill = "#0d74ce",
-            brandFillHover = "#0e6abe",
-            brandFillActive = "#0e60ae",
-            controlFill = "#1a1b1d",
+            foreground = "#f2f4f8",
+            secondaryForeground = "#d2d5dc",
+            mutedForeground = "#9ca1ac",
+            // brand/fill #2a72ee gives white labels 4.43:1; #2a70eb is the nearest shade at AA 4.5:1.
+            brandFill = "#2a70eb",
+            brandFillHover = "#2466dc",
+            brandFillActive = "#1f5fd2",
+            controlFill = "#1d1f25",
             keycapFill = mutedHex,
         )
     }
@@ -168,7 +170,7 @@ object BundledThemes {
             // 1. Troupe
             BundledThemeSpec(
                 id = "termul", name = "Troupe", familyId = "termul", isDark = true,
-                neutral = "#08090a", ink = "#e5e5e6", primary = "#3b9eff", accent = "#3b9eff",
+                neutral = "#0c0d11", ink = "#f2f4f8", primary = "#6ea8ff", accent = "#6ea8ff",
                 success = "#22c55e", warning = "#eab308", error = "#ef4444", info = "#38bdf8",
                 overrides = SyntaxOverrides(
                     comment = "#a3a3a3", keyword = "#95d0cd", string = "#d898d8", type = "#e6b387",

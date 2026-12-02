@@ -18,10 +18,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.material3.Button
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -46,6 +42,11 @@ import com.google.mlkit.vision.barcode.BarcodeScannerOptions
 import com.google.mlkit.vision.barcode.BarcodeScanning
 import com.google.mlkit.vision.barcode.common.Barcode
 import dev.troupe.android.R
+import dev.troupe.android.core.theme.TroupeTheme
+import dev.troupe.android.core.ui.GlassRadius
+import dev.troupe.android.core.ui.TroupeButton
+import dev.troupe.android.core.ui.TroupeButtonVariant
+import dev.troupe.android.core.ui.glass
 
 /**
  * Reads the pairing QR code. Asks for the camera with a rationale first; when access is
@@ -74,23 +75,21 @@ fun QrScanner(onResult: (String) -> Unit, onUsePaste: () -> Unit) {
         return
     }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text(stringResource(R.string.pair_scan_rationale), style = MaterialTheme.typography.bodyMedium)
+        ScanText(stringResource(R.string.pair_scan_rationale))
         if (denied) {
-            Text(stringResource(R.string.pair_scan_denied), style = MaterialTheme.typography.bodyMedium)
+            ScanText(stringResource(R.string.pair_scan_denied))
         }
-        Button(
+        TroupeButton(
+            text = stringResource(R.string.pair_scan_allow),
             onClick = {
                 val systemWillAsk = activity == null ||
                     ActivityCompat.shouldShowRequestPermissionRationale(activity, Manifest.permission.CAMERA)
                 if (denied && !systemWillAsk) context.openAppSettings() else request.launch(Manifest.permission.CAMERA)
             },
-            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-        ) {
-            Text(stringResource(R.string.pair_scan_allow))
-        }
-        OutlinedButton(onClick = onUsePaste, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-            Text(stringResource(R.string.pair_scan_use_paste))
-        }
+            minHeight = 52.dp,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        UsePasteButton(onUsePaste)
     }
 }
 
@@ -163,10 +162,8 @@ private fun CameraPreview(onResult: (String) -> Unit, onUsePaste: () -> Unit) {
     }
 
     if (cameraUnavailable) {
-        Text(stringResource(R.string.pair_scan_unavailable), style = MaterialTheme.typography.bodyMedium)
-        OutlinedButton(onClick = onUsePaste, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-            Text(stringResource(R.string.pair_scan_use_paste))
-        }
+        ScanText(stringResource(R.string.pair_scan_unavailable))
+        UsePasteButton(onUsePaste)
         return
     }
 
@@ -175,9 +172,26 @@ private fun CameraPreview(onResult: (String) -> Unit, onUsePaste: () -> Unit) {
         modifier = Modifier
             .fillMaxWidth()
             .aspectRatio(1f)
+            .glass(GlassRadius.Group, highlight = false)
             .semantics { contentDescription = description },
     )
-    Text(stringResource(R.string.pair_scan_hint), style = MaterialTheme.typography.bodyMedium)
+    ScanText(stringResource(R.string.pair_scan_hint))
+}
+
+@Composable
+private fun ScanText(text: String) {
+    Text(text, style = TroupeTheme.typography.bodyMedium, color = TroupeTheme.palette.muted)
+}
+
+@Composable
+private fun UsePasteButton(onUsePaste: () -> Unit) {
+    TroupeButton(
+        text = stringResource(R.string.pair_scan_use_paste),
+        onClick = onUsePaste,
+        variant = TroupeButtonVariant.Secondary,
+        minHeight = 52.dp,
+        modifier = Modifier.fillMaxWidth(),
+    )
 }
 
 /**

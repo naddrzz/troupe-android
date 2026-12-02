@@ -13,6 +13,7 @@ import dev.troupe.android.testing.TestGraph
 import dev.troupe.android.testing.eventually
 import dev.troupe.android.testing.payloadString
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -62,6 +63,7 @@ class ChatRequestsTest {
         eventually { ids(vm) == listOf("req-1") }
         val card = vm.ui.value.requests.single() as PendingRequest.Permission
         assertEquals("Edit Login.kt", card.title)
+        assertEquals(null, card.command)
         assertEquals(listOf("allow" to "Allow", "deny" to "Deny"), card.options.map { it.optionId to it.name })
         assertEquals(listOf("req-1"), serverPending()["s1"]?.map { it.id })
 
@@ -75,6 +77,18 @@ class ChatRequestsTest {
         assertTrue(!sent["command_id"]?.jsonPrimitive?.content.isNullOrEmpty())
         assertEquals(null, serverPending()["s1"])
         assertEquals(null, vm.ui.value.notice)
+    }
+
+    @Test fun permissionDockReceivesTheAgentCommandAndAdvertisedOptions() {
+        val vm = open()
+        val payload = checkNotNull(javaClass.getResource("/fixtures/chat_permission_request_command.json")).readText()
+        chat.append("s1", "permission_request", Json.parseToJsonElement(payload).jsonObject)
+
+        eventually { ids(vm) == listOf("run-tests") }
+        val request = vm.ui.value.requests.single() as PendingRequest.Permission
+        assertEquals("Run focused unit tests", request.title)
+        assertEquals("./gradlew testDebugUnitTest --tests *BackoffTest", request.command)
+        assertEquals(listOf("reject_once", "allow_once", "allow_always"), request.options.map { it.kind })
     }
 
     @Test fun aQuestionIsAnsweredWithTheChosenValue() {

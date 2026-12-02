@@ -1,6 +1,5 @@
 package dev.troupe.android.automations.ui
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -10,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Text
@@ -32,9 +32,11 @@ import androidx.compose.ui.unit.dp
 import dev.troupe.android.R
 import dev.troupe.android.automations.state.QueryError
 import dev.troupe.android.core.theme.TroupeTheme
+import dev.troupe.android.core.theme.glass
 import dev.troupe.android.core.ui.TroupeButton
 import dev.troupe.android.core.ui.TroupeButtonVariant
 import dev.troupe.android.core.ui.TroupeSpinner
+import dev.troupe.android.core.ui.glass
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
@@ -152,8 +154,8 @@ fun AutomationErrorBanner(error: QueryError, retrying: Boolean, onRetry: () -> U
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .background(palette.destructive.copy(alpha = 0.12f))
-            .padding(start = 16.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
+            .glass(RoundedCornerShape(14.dp), fill = palette.glass.errorTint, edge = palette.glass.errorEdge, highlight = false)
+            .padding(start = 14.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {

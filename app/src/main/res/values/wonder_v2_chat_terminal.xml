@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <plurals name="chat_tool_group_completed">
+        <item quantity="one">%1$d tool call completed</item>
+        <item quantity="other">%1$d tool calls completed</item>
+    </plurals>
+    <plurals name="chat_tool_group_count">
+        <item quantity="one">%1$d tool call</item>
+        <item quantity="other">%1$d tool calls</item>
+    </plurals>
+    <string name="chat_permission_awaiting">Awaiting decision</string>
+    <string name="chat_composer_agent">Message %1$s</string>
+    <string name="chat_tool_group_expand">Show tool call details</string>
+    <string name="chat_tool_group_collapse">Hide tool call details</string>
+    <string name="terminal_last_received_output">Last received output</string>
+    <string name="terminal_reconnecting">Reconnecting</string>
+    <string name="terminal_reconnect_attempt">Attempt %1$d</string>
+    <string name="terminal_reconnect_attempt_server">Attempt %1$d / %2$s</string>
+    <string name="terminal_keyboard">Toggle keyboard</string>
+    <string name="terminal_control_c_short">^C</string>
+    <string name="terminal_navigation_open">Show navigation keys</string>
+    <string name="terminal_navigation_close">Hide navigation keys</string>
+</resources>

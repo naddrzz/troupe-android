@@ -124,6 +124,32 @@ object TroupeIcons {
         }
     }
 
+    val Sliders: ImageVector by lazy {
+        strokeIcon("Sliders") {
+            moveTo(4f, 6f); lineTo(9f, 6f)
+            moveTo(9f, 3f); lineTo(9f, 9f)
+            moveTo(9f, 6f); lineTo(20f, 6f)
+            moveTo(4f, 12f); lineTo(15f, 12f)
+            moveTo(15f, 9f); lineTo(15f, 15f)
+            moveTo(15f, 12f); lineTo(20f, 12f)
+            moveTo(4f, 18f); lineTo(11f, 18f)
+            moveTo(11f, 15f); lineTo(11f, 21f)
+            moveTo(11f, 18f); lineTo(20f, 18f)
+        }
+    }
+
+    val Bell: ImageVector by lazy {
+        strokeIcon("Bell") {
+            moveTo(18f, 8f)
+            curveTo(18f, 4.69f, 15.31f, 2f, 12f, 2f)
+            curveTo(8.69f, 2f, 6f, 4.69f, 6f, 8f)
+            curveTo(6f, 15f, 3f, 15f, 3f, 17f)
+            lineTo(21f, 17f)
+            curveTo(21f, 15f, 18f, 15f, 18f, 8f)
+            moveTo(10f, 21f); curveTo(11f, 22f, 13f, 22f, 14f, 21f)
+        }
+    }
+
     val Plus: ImageVector by lazy {
         strokeIcon("Plus") {
             moveTo(12f, 5f); lineTo(12f, 19f)

@@ -3,9 +3,7 @@ package dev.troupe.android.core.ui
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -29,8 +27,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
@@ -38,6 +34,9 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.troupe.android.core.theme.LocalTroupePalette
+import dev.troupe.android.core.theme.glass
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.foundation.shape.CircleShape
 
 /** Troupe button variants (`docs/design/buttons.md`). No `primary` variant: `Default` is the fill. */
 enum class TroupeButtonVariant {
@@ -52,13 +51,16 @@ enum class TroupeButtonVariant {
 
 private val TroupePressEasing = CubicBezierEasing(0.23f, 1f, 0.32f, 1f)
 
+/** Lyrebird buttons are pills. */
+val PillShape: Shape = RoundedCornerShape(50)
+
 /**
- * Troupe V2 button primitive matching `src/renderer/components/ui/button.tsx`:
- * - `Default` & `Composer`: `brand` fill + top/bottom emboss bevel + `scale(0.97f)` press.
- * - `Secondary` & `Outline`: `controlFill` + `0.5.dp` `popoverEdge` ring + `scale(0.97f)` press.
- * - `Destructive`: `destructiveFill` + `scale(0.97f)` press.
+ * Lyrebird button primitive:
+ * - `Default` & `Composer`: liquid `brand/fill` -> `brand/fill-deep` with the inner top light.
+ * - `Secondary` & `Outline`: `glass/fill` with the `glass/edge` ring.
+ * - `Destructive`: `status/error` tint, red ring and red label (Reject, Cancel run).
  * - `Ghost` & `Link`: fill answer only, never scale.
- * - All touch buttons hold the 44dp phone tap-target floor.
+ * - All press with `scale(0.97f)` except Ghost and Link; all hold the 44dp tap-target floor.
  */
 @Composable
 fun TroupeButton(
@@ -67,11 +69,12 @@ fun TroupeButton(
     variant: TroupeButtonVariant = TroupeButtonVariant.Default,
     enabled: Boolean = true,
     minHeight: Dp = 44.dp,
-    shape: Shape = RoundedCornerShape(10.dp),
-    contentPadding: PaddingValues = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+    shape: Shape = PillShape,
+    contentPadding: PaddingValues = PaddingValues(horizontal = 18.dp, vertical = 10.dp),
     content: @Composable RowScope.() -> Unit,
 ) {
     val palette = LocalTroupePalette.current
+    val glass = palette.glass
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
 
@@ -82,80 +85,38 @@ fun TroupeButton(
         label = "troupe-button-scale",
     )
 
-    val containerColor = when (variant) {
-        TroupeButtonVariant.Default, TroupeButtonVariant.Composer -> when {
-            !enabled -> palette.mutedSurface
-            pressed -> palette.brandActive
-            else -> palette.brand
-        }
-        TroupeButtonVariant.Destructive -> when {
-            !enabled -> palette.mutedSurface
-            pressed -> palette.destructiveFill.copy(alpha = 0.85f)
-            else -> palette.destructiveFill
-        }
-        TroupeButtonVariant.Secondary, TroupeButtonVariant.Outline -> when {
-            !enabled -> palette.controlFill.copy(alpha = 0.6f)
-            pressed -> palette.popoverHover
-            else -> palette.controlFill
-        }
-        TroupeButtonVariant.Ghost -> if (pressed && enabled) palette.popoverHover else Color.Transparent
-        TroupeButtonVariant.Link -> Color.Transparent
-    }
-
-    val contentColor = when (variant) {
+    val surface: Modifier = when (variant) {
         TroupeButtonVariant.Default, TroupeButtonVariant.Composer ->
-            if (enabled) palette.brandForeground else palette.disabledForeground
+            if (enabled) Modifier.liquidBrand(shape) else Modifier.glass(shape, fill = glass.fillStrong, highlight = false)
         TroupeButtonVariant.Destructive ->
-            if (enabled) Color.White else palette.disabledForeground
+            Modifier.glass(shape, fill = if (pressed) glass.errorTint.copy(alpha = 0.28f) else glass.errorTint, edge = glass.errorEdge, highlight = false)
         TroupeButtonVariant.Secondary, TroupeButtonVariant.Outline ->
-            if (enabled) palette.foreground else palette.disabledForeground
+            Modifier.glass(shape, fill = if (pressed && enabled) glass.fillPressed else glass.fill)
         TroupeButtonVariant.Ghost ->
-            if (enabled) palette.foreground else palette.disabledForeground
-        TroupeButtonVariant.Link ->
-            if (enabled) palette.brandText else palette.disabledForeground
+            Modifier.clip(shape).background(if (pressed && enabled) glass.fill else Color.Transparent, shape)
+        TroupeButtonVariant.Link -> Modifier.clip(shape)
     }
 
-    val border: BorderStroke? = when (variant) {
-        TroupeButtonVariant.Secondary, TroupeButtonVariant.Outline ->
-            BorderStroke(0.5.dp, palette.popoverEdge)
-        TroupeButtonVariant.Default, TroupeButtonVariant.Composer ->
-            if (enabled) BorderStroke(0.5.dp, Color.Black.copy(alpha = if (palette.isDark) 0.85f else 0.22f)) else null
-        else -> null
+    val contentColor = when {
+        !enabled -> palette.disabledForeground
+        else -> when (variant) {
+            TroupeButtonVariant.Default, TroupeButtonVariant.Composer -> palette.brandForeground
+            TroupeButtonVariant.Destructive -> palette.error
+            TroupeButtonVariant.Secondary, TroupeButtonVariant.Outline, TroupeButtonVariant.Ghost -> palette.foreground
+            TroupeButtonVariant.Link -> palette.brandText
+        }
     }
-
-    val hasEmboss = enabled && (variant == TroupeButtonVariant.Default || variant == TroupeButtonVariant.Composer)
+    val primary = variant == TroupeButtonVariant.Default || variant == TroupeButtonVariant.Composer
 
     Row(
         modifier = modifier
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
+                alpha = if (primary && pressed) 0.92f else 1f
             }
             .defaultMinSize(minWidth = 44.dp, minHeight = minHeight)
-            .clip(shape)
-            .background(containerColor, shape)
-            .then(if (border != null) Modifier.border(border, shape) else Modifier)
-            .then(
-                if (hasEmboss) {
-                    Modifier.drawBehind {
-                        // Subtle top light bevel & bottom dark bevel matching `--shadow-emboss`.
-                        drawLine(
-                            color = Color.White.copy(alpha = if (palette.isDark) 0.28f else 0.32f),
-                            start = Offset(0f, 1f),
-                            end = Offset(size.width, 1f),
-                            strokeWidth = 1.5f,
-                        )
-                        drawLine(
-                            color = Color.Black.copy(alpha = if (palette.isDark) 0.35f else 0.16f),
-                            start = Offset(0f, size.height - 1f),
-                            end = Offset(size.width, size.height - 1f),
-                            strokeWidth = 2f,
-                        )
-                    }
-                } else {
-                    Modifier
-                },
-            )
+            .then(surface)
             .clickable(
                 interactionSource = interaction,
                 indication = null,
@@ -168,7 +129,9 @@ fun TroupeButton(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         CompositionLocalProvider(LocalContentColor provides contentColor) {
-            ProvideTextStyle(MaterialTheme.typography.labelLarge) {
+            ProvideTextStyle(
+                MaterialTheme.typography.titleSmall.copy(fontWeight = if (primary) FontWeight.SemiBold else FontWeight.Medium),
+            ) {
                 content()
             }
         }
@@ -185,7 +148,7 @@ fun TroupeIconButton(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     size: Dp = 44.dp,
-    shape: Shape = RoundedCornerShape(10.dp),
+    shape: Shape = CircleShape,
     containerColor: Color = Color.Transparent,
     contentColor: Color = LocalTroupePalette.current.foreground,
     content: @Composable () -> Unit,
@@ -194,7 +157,7 @@ fun TroupeIconButton(
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val bg = when {
-        pressed && enabled -> palette.popoverHover
+        pressed && enabled -> palette.glass.fillPressed
         else -> containerColor
     }
     Box(
@@ -231,7 +194,7 @@ fun TroupeButton(
     enabled: Boolean = true,
     loading: Boolean = false,
     minHeight: Dp = 44.dp,
-    shape: Shape = RoundedCornerShape(10.dp),
+    shape: Shape = PillShape,
 ) {
     TroupeButton(
         onClick = onClick,
@@ -247,7 +210,7 @@ fun TroupeButton(
             androidx.compose.material3.Icon(
                 imageVector = icon,
                 contentDescription = null,
-                modifier = Modifier.size(16.dp),
+                modifier = Modifier.size(18.dp),
             )
         }
         androidx.compose.material3.Text(
@@ -268,7 +231,7 @@ fun TroupeIconButton(
     enabled: Boolean = true,
     size: Dp = 44.dp,
     iconSize: Dp = 20.dp,
-    shape: Shape = RoundedCornerShape(10.dp),
+    shape: Shape = CircleShape,
     containerColor: Color = Color.Transparent,
     contentColor: Color = LocalTroupePalette.current.foreground,
 ) {

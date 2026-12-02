@@ -40,6 +40,7 @@ fun MobileHeaderMoreSheet(
     onReportBug: () -> Unit,
     onReloadChat: (() -> Unit)? = null,
     onCloseTab: (() -> Unit)? = null,
+    onOpenSessionSettings: (() -> Unit)? = null,
 ) {
     val palette = TroupeTheme.palette
 
@@ -47,12 +48,21 @@ fun MobileHeaderMoreSheet(
         title = title,
         subtitle = subtitle,
         onDismiss = onDismiss,
+        icon = if (isChatTab) TroupeIcons.MessageSquare else TroupeIcons.MoreHorizontal,
     ) {
         Column(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+            modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             SheetGroup {
+                if (onOpenSessionSettings != null) {
+                    SheetRow(
+                        title = stringResource(if (isChatTab) R.string.session_settings else R.string.new_chat_settings),
+                        icon = { Icon(TroupeIcons.Sliders, contentDescription = null) },
+                        onClick = { onDismiss(); onOpenSessionSettings() },
+                    )
+                    SheetRowDivider(hasIcon = true)
+                }
                 if (hasProjectPath) {
                     SheetRow(
                         title = stringResource(R.string.shell_git_changes),

@@ -38,6 +38,17 @@
     <string name="servers_stay_connected_turn_on">Stay connected in background</string>
     <string name="servers_stay_connected_turn_off">Stop staying connected in background</string>
     <string name="servers_stays_connected">Stays connected in background</string>
+    <string name="servers_stays_connected_short">· Stays connected</string>
+    <string name="servers_hint">Long-press a server to edit it, remove it or keep it connected in the background.</string>
+    <string name="servers_edit">Edit server</string>
+    <string name="servers_edit_save">Save changes</string>
+    <string name="servers_edit_remove">Remove server</string>
+    <string name="servers_address_label">Server address</string>
+    <string name="servers_token_label">Token</string>
+    <string name="servers_token_stored">Stored encrypted on this phone.</string>
+    <string name="servers_token_none">No token</string>
+    <string name="servers_stay_connected_hint">Keeps Terminals and Agent Chats live</string>
+    <string name="servers_protocol_line">Troupe Server · protocol %1$d</string>
 
     <!-- Background connection: the foreground service and what it notifies -->
     <string name="background_channel">Background connection</string>
@@ -219,14 +230,29 @@
     <string name="connect_submit">Connect</string>
     <string name="connect_continue">Continue</string>
     <string name="connect_scan_qr">Scan QR</string>
-    <string name="connect_manual">Manual</string>
+    <string name="connect_manual">Manual connection</string>
+    <string name="connect_other_ways">Other ways to connect</string>
+    <string name="connect_manual_notice">Use the address shown on your Troupe Server. It must be reachable from this phone.</string>
     <string name="connect_token_optional_label">Token (optional for local servers)</string>
     <string name="connect_wildcard_notice">This link uses 0.0.0.0. Enter your computer\'s LAN or Tailscale IP address so your phone can reach it.</string>
     <string name="connect_wildcard_host_label">Server IP or hostname</string>
     <string name="connect_wildcard_host_hint">192.168.1.50 or my-mac.ts.net</string>
+    <string name="name_server_title">Server found</string>
+    <string name="name_server_address">%1$s · protocol %2$d</string>
+    <string name="name_server_source">%1$s · %2$s</string>
+    <string name="name_server_from_qr">From QR code</string>
+    <string name="name_server_from_link">From pasted link</string>
+    <string name="name_server_from_manual">Entered manually</string>
+    <string name="name_server_token_included">token included</string>
+    <string name="name_server_no_token">no token</string>
+    <string name="name_server_label">Name this server</string>
+    <string name="name_server_helper">Picked at random. Change it now or later in Servers.</string>
+    <string name="name_server_shuffle">Suggest another name</string>
+    <string name="name_server_connect">Connect to %1$s</string>
 
     <!-- Token Gate -->
-    <string name="token_gate_title">Authentication required</string>
+    <string name="token_gate_title">Server access token</string>
+    <string name="token_gate_enter">Enter access token</string>
     <string name="token_gate_subtitle">Enter the access token for %1$s to continue.</string>
     <string name="token_gate_placeholder">Paste token or full link</string>
     <string name="token_gate_rejected">That token was rejected by the server. Check the token and try again.</string>
@@ -280,15 +306,17 @@
     <string name="shell_git_changes">Git changes</string>
     <string name="shell_files">Files</string>
     <string name="shell_automations">Automations</string>
+    <string name="shell_footer_settings">Settings</string>
+    <string name="shell_footer_snapshots">Snapshots</string>
     <string name="shell_command_palette">Command palette</string>
     <string name="shell_reload_chat">Reload this chat</string>
     <string name="shell_close_chat">Close chat</string>
     <string name="shell_close_tab">Close tab</string>
-    <string name="shell_switch_server">Switch</string>
+    <string name="shell_switch_server">Switch server</string>
     <string name="shell_add_project">Add project</string>
     <string name="shell_set_default">Set default</string>
     <string name="shell_project_path_label">Folder path on server</string>
-    <string name="shell_browse_folders">Server folders</string>
+    <string name="shell_browse_folders">Browse folders</string>
     <string name="shell_create_project">Add project</string>
     <string name="palette_search_hint">Search actions, chats, terminals…</string>
 
@@ -297,6 +325,21 @@
     <string name="chat_start_question_project">What should we do in %1$s?</string>
     <string name="chat_copy_code">Copy code</string>
     <string name="chat_agent_working">Working…</string>
+    <string name="chat_permission_label">Permission request</string>
+    <string name="chat_question_label">Question</string>
+    <string name="chat_plan_progress_description">Plan, %1$d of %2$d done</string>
+    <string name="chat_tool_kind_read">Read</string>
+    <string name="chat_tool_kind_edit">Edit</string>
+    <string name="chat_tool_kind_delete">Delete</string>
+    <string name="chat_tool_kind_move">Move</string>
+    <string name="chat_tool_kind_search">Search</string>
+    <string name="chat_tool_kind_execute">Run</string>
+    <string name="chat_tool_kind_fetch">Fetch</string>
+    <string name="chat_start_server_chip">%1$s · %2$s</string>
+    <string name="chat_start_transport_tailscale">Tailscale</string>
+    <string name="chat_start_transport_lan">Local network</string>
+    <string name="chat_start_transport_device">This device</string>
+    <string name="composer_agent_section">Agent</string>
     <string name="composer_add">Add attachment or trigger</string>
     <string name="composer_add_title">Add to prompt</string>
     <string name="composer_default_agent">Agent</string>
@@ -343,6 +386,8 @@
     <string name="git_commit_action">Commit</string>
     <string name="git_clean_working_tree">No changes detected</string>
     <string name="git_history_empty">No commit history</string>
+    <string name="git_history_today">Today</string>
+    <string name="git_history_yesterday">Yesterday</string>
 
     <!-- GitHub -->
     <string name="github_no_project">Open a project to see its issues and pull requests.</string>
@@ -355,12 +400,14 @@
     <string name="github_add_comment">Add a comment…</string>
 
     <!-- Snapshots & Automations -->
-    <string name="snapshots_name_hint">Snapshot Name</string>
-    <string name="snapshots_save">Create</string>
+    <string name="snapshots_name_hint">Snapshot name</string>
+    <string name="snapshots_save">Create snapshot</string>
     <string name="snapshots_restore">Restore</string>
     <string name="snapshots_empty">No snapshots yet</string>
     <string name="automations_empty">No automations in this project yet. Create one from Troupe on your computer.</string>
     <string name="automations_run">Run</string>
+    <string name="automations_run_now">Run now</string>
+    <string name="automations_run_kind">%1$s run</string>
     <string name="automations_loading">Loading automations</string>
     <string name="automations_retry">Retry</string>
     <string name="automations_unsupported">This server does not support Automations</string>
@@ -436,7 +483,7 @@
         <item quantity="one">%d issue to fix before approval</item>
         <item quantity="other">%d issues to fix before approval</item>
     </plurals>
-    <string name="automations_issues_none">No issues found.</string>
+    <string name="automations_issues_none">No issues found in this graph</string>
     <string name="automations_issue_on_node">%1$s: %2$s</string>
     <string name="automations_outline_title">Graph outline</string>
     <string name="automations_outline_empty">This graph has no steps yet.</string>
@@ -460,8 +507,11 @@
     <string name="automations_run_finished">Finished %1$s, took %2$s</string>
     <string name="automations_run_stop_reason">Stop reason: %1$s</string>
     <string name="automations_run_status_waiting_for_approval">waiting for approval</string>
-    <string name="automations_awaiting_approval">A run is waiting for your approval.</string>
+    <string name="automations_awaiting_approval">A run needs your approval</string>
     <string name="automations_review">Review</string>
+    <string name="automations_review_approval">Review approval</string>
+    <string name="automations_requested_action">Requested action</string>
+    <string name="automations_enabled_detail">Allow this automation to run</string>
     <string name="automations_back_to_automation">Back to automation</string>
     <string name="automations_run_missing">This run is not in the automation\'s run history any more.</string>
     <string name="automations_cancel_run">Cancel run</string>
@@ -480,7 +530,7 @@
     <string name="automations_step_status_waiting">Waiting</string>
     <string name="automations_step_status_cancelled">Cancelled</string>
     <string name="automations_step_iteration">Iteration %1$d</string>
-    <string name="automations_step_started_took">Started %1$s, took %2$s</string>
+    <string name="automations_step_took">took %1$s</string>
     <string name="automations_step_time_left">%1$s left</string>
     <string name="automations_decision_approved">Approved</string>
     <string name="automations_decision_rejected">Rejected</string>
@@ -509,8 +559,8 @@
     <string name="settings_confirm_terminal_close">Confirm before closing terminal</string>
     <string name="settings_notify_needs_you">Notify when an agent chat needs you</string>
     <plurals name="needs_you">
-        <item quantity="one">%1$d needs you</item>
-        <item quantity="other">%1$d need you</item>
+        <item quantity="one">%1$s needs you</item>
+        <item quantity="other">%1$s need you</item>
     </plurals>
     <string name="setup_port_invalid">Enter a port between 1 and 65535.</string>
     <string name="markdown_open_link">Open %1$s</string>
@@ -593,10 +643,37 @@
     <string name="files_delete_title">Delete %1$s</string>
     <string name="files_delete_folder_body">This will delete the folder and all its contents. This cannot be undone.</string>
     <string name="files_delete_file_body">This will delete the file. This cannot be undone.</string>
-    <string name="snapshots_empty_body">Create a snapshot to save your current workspace state</string>
-    <plurals name="snapshots_restore_confirm">
-        <item quantity="one">Restore \"%1$s\"? This will close all current terminals and recreate %2$d terminal from the snapshot. Tap Restore again to confirm.</item>
-        <item quantity="other">Restore \"%1$s\"? This will close all current terminals and recreate %2$d terminals from the snapshot. Tap Restore again to confirm.</item>
+    <string name="snapshots_empty_body">Create a snapshot to save your current Terminals.</string>
+    <string name="snapshots_saved">Saved snapshots</string>
+    <string name="snapshots_restore_title">Restore snapshot</string>
+    <string name="snapshots_details">Snapshot details</string>
+    <string name="snapshots_restore_question">Restore this snapshot?</string>
+    <plurals name="snapshots_terminal_count">
+        <item quantity="one">%1$d Terminal</item>
+        <item quantity="other">%1$d Terminals</item>
     </plurals>
+    <plurals name="snapshots_restore_confirm">
+        <item quantity="one">Restoring \"%1$s\" will close your current Terminals and recreate %2$d Terminal from the snapshot.</item>
+        <item quantity="other">Restoring \"%1$s\" will close your current Terminals and recreate %2$d Terminals from the snapshot.</item>
+    </plurals>
+    <string name="projects_paired_server">Paired Server</string>
+    <string name="projects_paired_servers">Paired Servers</string>
+    <string name="projects_color_label">Project color</string>
+    <string name="files_folder_entries">Folders and files</string>
+    <string name="files_action_title">File actions</string>
+    <string name="github_open_items">Open items</string>
+    <string name="github_description">Description</string>
+    <string name="github_checks">Checks</string>
+    <string name="github_status">Status</string>
+    <string name="github_author">Author</string>
+    <string name="git_local_branches">Local</string>
+    <string name="git_remote_branches">Remote</string>
+    <string name="git_search_branches">Search branches</string>
+    <string name="git_branch_section">Branch</string>
+    <string name="settings_app_scope">Troupe Android</string>
+    <string name="settings_theme_preview">Theme preview</string>
+    <string name="settings_theme_preview_body">Agent Chats, sheets and Terminal controls use the selected theme.</string>
+    <string name="settings_terminal_preview_prompt">~/project $</string>
+    <string name="settings_terminal_preview_command">git status --short</string>
     <string name="shell_browse_more_folders">Showing the first %1$d of %2$d folders. To open another, type its path above and press Go.</string>
 </resources>
